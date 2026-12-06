@@ -8,7 +8,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+JP:wght@400;700;900&family=Oswald:wght@500;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="css/americanfootball_dashboard.css?v=3">
+    <link rel="stylesheet" href="css/americanfootball_dashboard.css?v=4">
     <!-- Excel/CSV読込用ライブラリ -->
     <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 </head>
@@ -271,6 +271,19 @@
                     </div>
                 </div>
 
+                <!-- 選手クイック紹介 (H/A と 背番号を入れて、すぐワンショットを出す) -->
+                <div class="control-group quick-oneshot" style="margin-bottom: 12px;">
+                    <label class="group-label">選手クイック紹介 (ワンショット)</label>
+                    <div class="quick-oneshot-row">
+                        <label class="quick-radio"><input type="radio" name="quick-oneshot-team" id="quick-team-home" value="HOME" checked> H (HOME)</label>
+                        <label class="quick-radio"><input type="radio" name="quick-oneshot-team" id="quick-team-away" value="AWAY"> A (AWAY)</label>
+                        <input type="text" id="quick-oneshot-num" class="form-input quick-num" inputmode="numeric" autocomplete="off" placeholder="背番号" title="背番号を入れて Enter で表示 / Esc で消す / H・A キーで HOME・AWAY を切り替え">
+                        <button class="btn btn-success" id="quick-oneshot-show" onclick="quickOneshotShow()" style="padding: 6px 14px;">表示</button>
+                        <button class="btn btn-danger" id="quick-oneshot-hide" onclick="sendOneshot(false)" style="padding: 6px 14px;">消す</button>
+                    </div>
+                    <div id="quick-oneshot-preview" class="quick-oneshot-preview">背番号を入れてください (Enter で表示 / Esc で消す / H・A キーで切り替え)</div>
+                </div>
+
                 <!-- タイムアウト (T.O.) -->
                 <div class="control-group" style="margin-bottom: 12px;">
                     <label class="group-label">タイムアウト残数 (T.O.)</label>
@@ -345,7 +358,7 @@
                                     <th>No.</th>
                                     <th>Pos</th>
                                     <th>氏名</th>
-                                    <th>紹介コメント</th>
+                                    <th>備考 (画面には出ません)</th>
                                     <th>操作</th>
                                 </tr>
                             </thead>
@@ -538,6 +551,6 @@
     </div>
 
     <!-- javascript -->
-    <script src="js/americanfootball_dashboard.js?v=6"></script>
+    <script src="js/americanfootball_dashboard.js?v=8"></script>
 </body>
 </html>

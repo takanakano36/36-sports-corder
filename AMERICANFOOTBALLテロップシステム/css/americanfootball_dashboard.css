@@ -375,6 +375,37 @@ body {
 }
 
 /* ダウン＆ディスタンス */
+/* 選手クイック紹介 (H/A + 背番号) */
+.quick-oneshot-row {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    flex-wrap: wrap;
+}
+.quick-radio {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    user-select: none;
+}
+.quick-num {
+    width: 90px;
+    text-align: center;
+    font-size: 18px;
+    font-weight: 800;
+}
+.quick-oneshot-preview {
+    margin-top: 8px;
+    font-size: 13px;
+    color: var(--text-secondary);
+    min-height: 18px;
+}
+.quick-oneshot-preview.ok { color: #10b981; font-weight: 700; }
+.quick-oneshot-preview.ng { color: #f43f5e; font-weight: 700; }
+
 .down-dist-grid {
     display: grid;
     grid-template-columns: 1fr 1fr;

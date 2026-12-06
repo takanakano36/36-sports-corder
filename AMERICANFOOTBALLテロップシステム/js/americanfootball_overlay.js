@@ -833,8 +833,10 @@ function updateOneshotOverlay() {
         if (posEl) posEl.textContent = state.oneshot.position;
         if (numEl) numEl.textContent = state.oneshot.number;
         if (nameEl) nameEl.textContent = state.oneshot.name;
-        if (commentEl) commentEl.textContent = state.oneshot.comment;
-        
+        if (commentEl) commentEl.textContent = state.oneshot.comment || "";
+        const cardEl = document.getElementById("player-card");
+        if (cardEl) cardEl.classList.toggle("no-comment", !(state.oneshot.comment || "").trim());
+
         if (memoEl) {
             const memoVal = state.oneshot.memo || state.oneshot.grade || "";
             const memoStr = String(memoVal);

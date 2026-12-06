@@ -823,7 +823,8 @@ function sendOneshot(active, playerObj = null) {
             state.oneshot.position = playerObj.position;
             state.oneshot.name = playerObj.name;
             state.oneshot.grade = String(playerObj.memo || "");
-            state.oneshot.comment = playerObj.comment || "";
+            // 名簿の備考(新卒・証明書などの内部メモ)は画面に出さない。紹介文を出したいときは下の手入力欄に書く
+            state.oneshot.comment = "";
             state.oneshot.team = playerObj.team || "HOME";
         } else {
             state.oneshot.number = document.getElementById("oneshot-input-num").value;
@@ -846,6 +847,142 @@ function sendOneshot(active, playerObj = null) {
     broadcastState();
     updateDashboardUI();
 }
+
+// ==========================================================================
+// 選手クイック紹介 (H/A + 背番号 を入れて、すぐワンショットを出す)
+// ==========================================================================
+// 全角数字を半角にして、前後の空白を取る
+function normalizeJerseyNumber(v) {
+    return String(v == null ? "" : v)
+        .replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0))
+        .trim();
+}
+
+let quickOneshotPosIndex = 0; // ポジション違いの候補のうち、今選んでいるもの(↑↓キーで切り替え)
+
+function getQuickOneshotTeam() {
+    const checked = document.querySelector('input[name="quick-oneshot-team"]:checked');
+    return checked ? checked.value : "HOME";
+}
+
+// 入力された背番号から選手を探す。結果は status で返す(見つからない・複数いる場合は黙って選ばない)
+function resolveQuickOneshot() {
+    const team = getQuickOneshotTeam();
+    const numEl = document.getElementById("quick-oneshot-num");
+    const n = normalizeJerseyNumber(numEl ? numEl.value : "");
+    const list = oneshotPlayers[team] || [];
+
+    if (!n) return { status: "empty", team };
+    if (list.length === 0) return { status: "nolist", team, number: n };
+
+    const hits = list.filter(p => normalizeJerseyNumber(p.number) === n);
+    if (hits.length === 0) return { status: "notfound", team, number: n };
+
+    // 別の人が同じ背番号で複数いるときは止める
+    const names = Array.from(new Set(hits.map(p => String(p.name).trim())));
+    if (names.length > 1) return { status: "ambiguous", team, number: n, names };
+
+    // 同じ人がポジション違いで複数行あるとき(K と P、LT と DT など)は、候補として並べる(名前・ポジションまで同じ行は1つにまとめる)
+    const seen = new Set();
+    const candidates = hits.filter(p => {
+        const key = String(p.position).trim();
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+    });
+    const index = quickOneshotPosIndex % candidates.length;
+
+    return { status: "ok", team, number: n, player: candidates[index], candidates, index };
+}
+
+function updateQuickOneshotPreview() {
+    const el = document.getElementById("quick-oneshot-preview");
+    if (!el) return null;
+    const r = resolveQuickOneshot();
+    const teamLabel = r.team === "AWAY" ? "AWAY" : "HOME";
+    el.className = "quick-oneshot-preview";
+
+    if (r.status === "empty") {
+        el.textContent = "背番号を入れてください (Enter で表示 / Esc で消す / H・A キーで切り替え)";
+    } else if (r.status === "nolist") {
+        el.classList.add("ng");
+        el.textContent = `${teamLabel} の紹介リストが読み込まれていません (下の「紹介CSVロード」で読み込んでください)`;
+    } else if (r.status === "notfound") {
+        el.classList.add("ng");
+        el.textContent = `${teamLabel} に背番号 ${r.number} の選手がいません`;
+    } else if (r.status === "ambiguous") {
+        el.classList.add("ng");
+        el.textContent = `${teamLabel} の背番号 ${r.number} は複数います (${r.names.join(" / ")})。下の一覧の「表示」ボタンを使ってください`;
+    } else {
+        el.classList.add("ok");
+        const p = r.player;
+        const grade = String(p.memo || "");
+        let posText = p.position || "";
+        let hint = "← Enter で表示";
+        if (r.candidates.length > 1) {
+            // ポジションが複数あるときは、全部見せて、選んでいるものを [ ] で示す
+            posText = r.candidates.map((c, i) => i === r.index ? `[${c.position}]` : c.position).join(" / ");
+            hint = "← ↑↓キーでポジション切替 / Enter で表示";
+        }
+        el.textContent = `${teamLabel} #${p.number} ${posText} ${p.name}${grade ? " (" + grade + ")" : ""}  ${hint}`;
+    }
+    return r;
+}
+
+function quickOneshotShow() {
+    const r = updateQuickOneshotPreview();
+    if (!r || r.status !== "ok") return;
+    // 選んだH/Aの側で表示する
+    sendOneshot(true, Object.assign({}, r.player, { team: r.team }));
+    const numEl = document.getElementById("quick-oneshot-num");
+    if (numEl) {
+        numEl.focus();
+        numEl.select(); // 次の背番号をそのまま打ち直せるようにする
+    }
+}
+
+function initQuickOneshot() {
+    const numEl = document.getElementById("quick-oneshot-num");
+    if (!numEl) return;
+
+    numEl.addEventListener("input", () => {
+        quickOneshotPosIndex = 0;
+        updateQuickOneshotPreview();
+    });
+    numEl.addEventListener("keydown", (e) => {
+        if (e.isComposing || e.keyCode === 229) return; // 日本語入力の変換中は何もしない
+        if (e.ctrlKey || e.metaKey || e.altKey) return; // Ctrl+A(全選択)などを H/A の切り替えと間違えない
+        if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+            const r = resolveQuickOneshot();
+            if (r.status === "ok" && r.candidates.length > 1) {
+                e.preventDefault();
+                const len = r.candidates.length;
+                quickOneshotPosIndex = (r.index + (e.key === "ArrowDown" ? 1 : len - 1)) % len;
+                updateQuickOneshotPreview();
+            }
+        } else if (e.key === "Enter") {
+            e.preventDefault();
+            quickOneshotShow();
+        } else if (e.key === "Escape") {
+            e.preventDefault();
+            sendOneshot(false);
+        } else if (e.key === "h" || e.key === "H" || e.key === "a" || e.key === "A") {
+            e.preventDefault();
+            const target = (e.key === "h" || e.key === "H") ? "quick-team-home" : "quick-team-away";
+            document.getElementById(target).checked = true;
+            updateQuickOneshotPreview();
+        }
+    });
+    document.querySelectorAll('input[name="quick-oneshot-team"]').forEach(r => {
+        r.addEventListener("change", () => {
+            quickOneshotPosIndex = 0;
+            updateQuickOneshotPreview();
+            numEl.focus();
+        });
+    });
+    updateQuickOneshotPreview();
+}
+document.addEventListener("DOMContentLoaded", initQuickOneshot);
 
 function loadOneshotDemo(index) {
     if (index === 1) {
@@ -1074,6 +1211,8 @@ function renderOneshotListTable() {
     const placeholder = document.getElementById("oneshot-list-placeholder");
 
     if (!table || !tbody || !placeholder) return;
+
+    updateQuickOneshotPreview(); // 名簿が読み込まれたら、クイック紹介の表示も更新する
 
     const listData = oneshotPlayers[currentOneshotTab] || [];
 
