@@ -7,6 +7,7 @@ const state = {
     // チーム情報
     homeName: 'HOME TEAM',
     homeSub: 'HOME',
+    homeShort: '', // 小得点板用の短い名前(空欄なら先頭8文字)
     homePhotoTeam: '', // 顔写真フォルダ名(空欄ならhomeNameを使う。表示名を略称にした場合の写真連携用)
     homeColor: "#991b1b",
     homeLogo: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTAwIj48Y2lyY2xlIGN4PSI1MCIgY3k9IjUwIiByPSI0MCIgZmlsbD0iIzk5MWIxYiIvPjwvc3ZnPg==",
@@ -15,6 +16,7 @@ const state = {
 
     awayName: 'AWAY TEAM',
     awaySub: 'AWAY',
+    awayShort: '', // 小得点板用の短い名前(空欄なら先頭8文字)
     awayPhotoTeam: '', // 顔写真フォルダ名(空欄ならawayNameを使う。表示名を略称にした場合の写真連携用)
     awayColor: "#1d4ed8",
     awayLogo: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTAwIj48cmVjdCB4PSIyMCIgeT0iMjAiIHdpZHRoPSI2MCIgaGVpZ2h0PSI2MCIgZmlsbD0iIzFkNGVkOCIvPjwvc3ZnPg==",
@@ -341,6 +343,10 @@ function updateDashboardUI() {
     if (inHomeSub) inHomeSub.value = state.homeSub;
     const inAwaySub = document.getElementById("input-away-sub");
     if (inAwaySub) inAwaySub.value = state.awaySub;
+    const inHomeShort = document.getElementById("input-home-short");
+    if (inHomeShort && document.activeElement !== inHomeShort) inHomeShort.value = state.homeShort || '';
+    const inAwayShort = document.getElementById("input-away-short");
+    if (inAwayShort && document.activeElement !== inAwayShort) inAwayShort.value = state.awayShort || '';
     const inHomePhotoTeam = document.getElementById("input-home-photo-team");
     if (inHomePhotoTeam) inHomePhotoTeam.value = state.homePhotoTeam || '';
     const inAwayPhotoTeam = document.getElementById("input-away-photo-team");
@@ -484,6 +490,14 @@ function initEventListeners() {
     });
     document.getElementById("input-home-sub").addEventListener("input", (e) => {
         state.homeSub = e.target.value;
+        broadcastState();
+    });
+    document.getElementById("input-home-short").addEventListener("input", (e) => {
+        state.homeShort = e.target.value;
+        broadcastState();
+    });
+    document.getElementById("input-away-short").addEventListener("input", (e) => {
+        state.awayShort = e.target.value;
         broadcastState();
     });
     document.getElementById("input-home-photo-team").addEventListener("input", (e) => {

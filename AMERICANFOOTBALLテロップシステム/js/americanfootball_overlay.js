@@ -240,6 +240,19 @@ function switchDisplayMode(mode) {
     }
 }
 
+// テキストを必ず1行に収める: 折り返しを禁止し、入りきらないときだけ文字を小さくする
+function fitTextOneLine(el, maxWidth, startPx, minPx) {
+    if (!el) return;
+    el.style.whiteSpace = "nowrap";
+    let fontSize = startPx;
+    el.style.fontSize = `${fontSize}px`;
+    if (!(maxWidth > 0)) return; // 非表示などで幅が測れないときは縮小しない(表示されたときの更新で合わせる)
+    while (el.scrollWidth > maxWidth && fontSize > minPx) {
+        fontSize -= 0.5;
+        el.style.fontSize = `${fontSize}px`;
+    }
+}
+
 // 1. 小得点板の更新
 function updateSmallScoreboard() {
     const nameHome = document.getElementById("sb-small-name-home");
@@ -255,8 +268,10 @@ function updateSmallScoreboard() {
     const boxGameClock = document.getElementById("sb-small-gameclock-stream");
     const boxPlayClock = document.getElementById("sb-small-playclock-stream");
 
-    if (nameHome) nameHome.textContent = (state.homeName || "").substring(0, 8);
-    if (nameAway) nameAway.textContent = (state.awayName || "").substring(0, 8);
+    // 小得点板は、ダッシュボードで「小得点板用の短い名前」を入れていればそれを表示し、空欄なら先頭8文字
+    const shortOrCut = (short, full) => ((short || "").trim() || (full || "").substring(0, 8));
+    if (nameHome) nameHome.textContent = shortOrCut(state.homeShort, state.homeName);
+    if (nameAway) nameAway.textContent = shortOrCut(state.awayShort, state.awayName);
     if (scoreHome) scoreHome.textContent = state.homeScore;
     if (scoreAway) scoreAway.textContent = state.awayScore;
     if (period) period.textContent = state.currentPeriod;
@@ -354,24 +369,22 @@ function updateLargeScoreboard() {
     const period = document.getElementById("sb-large-period");
     const imgClock = document.getElementById("img-large-clock-stream");
 
+    // 大得点板のチーム名は1行に収める(長い名前は、枠の幅に合わせて文字を小さくする)
+    const largeNameLimit = (el) => {
+        // 名前そのものの幅に左右されないよう、チーム全体の幅から、ロゴ枠と余白を引いて求める
+        const team = el && el.closest(".sb-large-team");
+        if (!team) return 0;
+        const logo = team.querySelector(".sb-large-logo-bg-block");
+        const logoW = (logo && getComputedStyle(logo).display !== "none") ? logo.offsetWidth : 0;
+        return team.clientWidth - logoW - 48 - 12;
+    };
     if (nameHome) {
         nameHome.textContent = state.homeName;
-        // 8文字までは元のサイズ(26px)を維持し、それ以上の長いチーム名はフォントサイズを自動で縮小して綺麗に収める
-        let fontSize = 34;
-        nameHome.style.fontSize = `${fontSize}px`;
-        while (nameHome.scrollWidth > 380 && fontSize > 14) {
-            fontSize -= 0.5;
-            nameHome.style.fontSize = `${fontSize}px`;
-        }
+        fitTextOneLine(nameHome, largeNameLimit(nameHome), 34, 14);
     }
     if (nameAway) {
         nameAway.textContent = state.awayName;
-        let fontSize = 34;
-        nameAway.style.fontSize = `${fontSize}px`;
-        while (nameAway.scrollWidth > 380 && fontSize > 14) {
-            fontSize -= 0.5;
-            nameAway.style.fontSize = `${fontSize}px`;
-        }
+        fitTextOneLine(nameAway, largeNameLimit(nameAway), 34, 14);
     }
     if (subHome) subHome.textContent = state.homeSub;
     if (subAway) subAway.textContent = state.awaySub;
@@ -460,8 +473,20 @@ function updateLargeTODots(containerId, activeCount) {
 function updateRunningScore() {
     const nameHome = document.getElementById("ransko-overlay-name-home");
     const nameAway = document.getElementById("ransko-overlay-name-away");
-    if (nameHome) nameHome.textContent = (state.homeName || "").substring(0, 10);
-    if (nameAway) nameAway.textContent = (state.awayName || "").substring(0, 10);
+    // ランニングスコアのチーム名も1行に収める(長い名前は、枠の幅に合わせて文字を小さくする)
+    const ranskoNameLimit = (el) => {
+        if (!el) return 0;
+        const cs = getComputedStyle(el);
+        return el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 4;
+    };
+    if (nameHome) {
+        nameHome.textContent = state.homeName || "";
+        fitTextOneLine(nameHome, ranskoNameLimit(nameHome), 20, 11);
+    }
+    if (nameAway) {
+        nameAway.textContent = state.awayName || "";
+        fitTextOneLine(nameAway, ranskoNameLimit(nameAway), 20, 11);
+    }
 
     const ranskoTournament = document.getElementById("ransko-tournament-name");
     if (ranskoTournament) ranskoTournament.textContent = state.tournament;
