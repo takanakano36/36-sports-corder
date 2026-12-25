@@ -37,6 +37,7 @@
             <span class="mb-time" id="mb-time"></span>
             <i class="mb-prog"><b id="mb-prog"></b></i>
         </div>
+        <button type="button" class="btn mb-playall" id="mb-playall" title="1曲目から順に流し、最後まで行ったら頭に戻ります">▶ 全曲を順に再生</button>
         <button type="button" class="btn mb-stop" id="mb-stop">■ STOP</button>
         <select id="mb-fade" class="mb-select" title="STOPを押してから止まるまでの秒数">
             <option value="0">フェードなし</option>
@@ -45,7 +46,11 @@
             <option value="3">フェード 3秒</option>
             <option value="5">フェード 5秒</option>
         </select>
-        <label class="mb-loop"><input type="checkbox" id="mb-loop"> くり返し</label>
+        <select id="mb-mode" class="mb-select" title="1曲が終わったあとの動き（再生中でも変えられます）">
+            <option value="stop">1曲で止まる</option>
+            <option value="one">1曲をくり返す</option>
+            <option value="all">全曲ループ</option>
+        </select>
         <label class="mb-vol">音量<input type="range" id="mb-vol" min="0" max="100" step="1"><span id="mb-vol-num"></span></label>
         <select id="mb-sink" class="mb-select mb-sink" title="音楽を鳴らす出力先（イヤホンジャックなど）"></select>
         <button type="button" class="btn small mb-folder" id="mb-folder" title="クリックすると、曲が入っているフォルダを選べます"><span id="mb-folder-name"></span></button>

@@ -5,9 +5,10 @@
    - 「曲のフォルダ」のボタンで、エクスプローラーから別のフォルダを選べる
      （曲はコピーせず、選んだフォルダから直接読む。選んだフォルダはこのPCのブラウザが覚える）
    - 曲のボタンで再生、同じボタンか「■ STOP」でフェードアウトして止める
-   - 最後まで流すと止まる。「くり返し」をオンにするとループ
+   - 曲の終わりの動きは「1曲で止まる／1曲をくり返す／全曲ループ」から選ぶ
+   - 「▶ 全曲を順に再生」で1曲目から順に流し、最後の曲が終わったら頭に戻る（並びはボタンの順）
    - 出力先（イヤホンジャックなど）を選べる。選んだ出力先が無いときは、別の所から鳴らさずに知らせて止める
-   - 音量・フェード秒数・くり返し・出力先は、このPCのブラウザに覚えさせる
+   - 音量・フェード秒数・曲の終わりの動き・出力先は、このPCのブラウザに覚えさせる
    ※ dashboard.js より先に読み込む（ここは関数を用意するだけ。initMusic() は dashboard.js から呼ぶ）
    ※ dashboard.js の部品（$・$$・showError・showInfo）を使う
    ========================================================================== */
@@ -17,15 +18,20 @@ let musicSource = null;   // 選んだフォルダ { name, handle } または { 
 let musicCur = null;      // いま鳴っている曲 { audio, item, gain, objectUrl }
 const musicFading = [];   // フェードアウト中の曲（途中で音量を動かしても追従させる）
 let musicSinkLabels = {}; // 出力先のID → 名前
+let musicTicket = 0;      // 再生・停止のたびに増やす番号（曲を開いている間に別の操作があったかを見分ける）
+let musicFails = 0;       // 全曲ループ中に、続けて再生できなかった曲の数
 
 // --------------------------------------------------------------------------
 // このPCに覚えさせる設定（ブラウザの保存領域が使えないときは、その回だけの設定として動く）
 // --------------------------------------------------------------------------
 const MUSIC_PREF_KEY = "stadiumvision.music";
 function readMusicPrefs() {
-    const base = { vol: 80, fade: 2, loop: false, sink: "" };
+    const base = { vol: 80, fade: 2, mode: "stop", sink: "" };   // mode … stop=止まる / one=この曲をくり返す / all=全曲ループ
     try {
         const saved = JSON.parse(localStorage.getItem(MUSIC_PREF_KEY) || "{}");
+        // 以前の「くり返し」のチェックは「1曲をくり返す」として引き継ぐ
+        if (!("mode" in saved) && saved.loop) saved.mode = "one";
+        delete saved.loop;
         return Object.assign(base, saved);
     } catch (e) {
         console.warn("音楽の設定を読み込めませんでした（この回だけの設定で動きます）", e);
@@ -61,6 +67,11 @@ function toLocalMusicItem(fileName, getFile) {
     return { path: `local:${fileName}`, no: m ? Number(m[1]) : null, name: m ? m[2] : stem, getFile };
 }
 
+// 並び順＝全曲ループで流れる順。番号付きが先、あとは名前順（「2曲目」が「10曲目」より先になるよう、数字は大きさで比べる）
+function sortMusic(items) {
+    return items.sort((a, b) => (a.no === null) - (b.no === null) || (a.no - b.no) || a.name.localeCompare(b.name, "ja", { numeric: true }));
+}
+
 // 選んだフォルダの曲を読む（フォルダの直下だけ。中のフォルダまでは見ない）
 async function readLocalMusic(source) {
     const items = [];
@@ -82,7 +93,7 @@ async function readLocalMusic(source) {
             }
         });
     }
-    return items.sort((a, b) => (a.no === null) - (b.no === null) || (a.no - b.no) || a.name.localeCompare(b.name, "ja"));
+    return items;
 }
 
 async function fetchDefaultMusic() {
@@ -98,7 +109,7 @@ async function fetchDefaultMusic() {
 }
 
 async function loadMusic() {
-    musicList = musicSource ? await readLocalMusic(musicSource) : await fetchDefaultMusic();
+    musicList = sortMusic(musicSource ? await readLocalMusic(musicSource) : await fetchDefaultMusic());
     const holder = $("#mb-songs");
     if (musicList.length === 0) {
         holder.innerHTML = `<span class="mb-empty">${musicSource ? "このフォルダに曲がありません" : "曲がありません（「📁 曲のフォルダ」で曲の入ったフォルダを選ぶか、既定のフォルダに曲を入れて「⟳ 曲を読み直す」を押します）"}</span>`;
@@ -207,7 +218,37 @@ function musicRelease(entry) {
     entry.objectUrl = null;
 }
 
-async function musicPlay(item) {
+// 曲が終わったとき：全曲ループなら次の曲へ（最後の曲なら頭へ）。それ以外は止まる
+function musicAfter(entry) {
+    if (musicCur !== entry) return;
+    if (musicPrefs.mode === "all" && musicList.length > 0) return musicNext(entry.item);
+    musicCur = null;
+    renderMusic();
+}
+
+// フォルダを切り替えて今の曲が一覧に無いときは、新しい一覧の頭から（findIndex が -1 なので 0 番目になる）
+function musicNext(item) {
+    const i = musicList.findIndex(m => m.path === item.path);
+    musicPlay(musicList[(i + 1) % musicList.length], true);
+}
+
+// 再生できなかったとき：全曲ループの途中なら、知らせて次の曲へ進む。1曲も再生できなければ止める
+function musicFailed(item, message, auto) {
+    if (!auto || musicPrefs.mode !== "all") return showError(message);
+    musicFails++;
+    if (musicFails >= musicList.length) {
+        musicFails = 0;
+        musicCur = null;
+        renderMusic();
+        return showError("再生できる曲が1つも無いため、止めました。フォルダが移動・削除されていないか、USBメモリなどが抜けていないか確かめてください");
+    }
+    showError(`${message}。とばして次の曲へ進みます`);
+    musicNext(item);
+}
+
+// auto … 全曲ループの流れで再生するとき true（再生できない曲をとばす）
+async function musicPlay(item, auto) {
+    const ticket = ++musicTicket;
     const a = new Audio();
     a.preload = "auto";
     // 出力先を先に決める（決まらなければ鳴らさない。いま鳴っている曲はそのまま）
@@ -215,6 +256,9 @@ async function musicPlay(item) {
         try {
             await a.setSinkId(musicPrefs.sink);
         } catch (e) {
+            if (ticket !== musicTicket) return;
+            // 出力先が無いのは曲のせいではないので、とばさずに止める
+            if (auto) { musicCur = null; renderMusic(); }
             showError(`音楽の出力先（${musicSinkLabels[musicPrefs.sink] || "前に選んだ出力先"}）が見つからないため、鳴らしませんでした。イヤホンなどの差し込みを確かめるか、出力先を選び直してください`);
             return;
         }
@@ -225,26 +269,32 @@ async function musicPlay(item) {
         try {
             entry.objectUrl = URL.createObjectURL(await item.getFile());
         } catch (e) {
-            showError(`曲を開けませんでした（${item.name}）。ファイルが移動・削除されていないか、USBメモリなどが抜けていないか確かめてください`);
-            return;
+            if (ticket !== musicTicket) return;
+            console.error(`曲を開けませんでした（${item.name}）`, e);
+            return musicFailed(item, `曲を開けませんでした（${item.name}）。ファイルが移動・削除されていないか、USBメモリなどが抜けていないか確かめてください`, auto);
         }
     }
+    // 開いている間に、STOPや別の曲が押されていたら鳴らさない
+    if (ticket !== musicTicket) return musicRelease(entry);
     a.src = entry.objectUrl || item.path;
-    a.loop = musicPrefs.loop;
+    a.loop = musicPrefs.mode === "one";
     a.volume = musicMaster();
     a.addEventListener("ended", () => {
         musicRelease(entry);
-        if (musicCur === entry) { musicCur = null; renderMusic(); }
+        musicAfter(entry);
     });
     a.addEventListener("timeupdate", () => { if (musicCur === entry) renderMusicTime(); });
     a.addEventListener("loadedmetadata", () => { if (musicCur === entry) renderMusicTime(); });
-    a.addEventListener("error", () => {
+    // 再生できなかったとき（error と play() の失敗の両方から呼ばれることがあるので、1回だけ扱う）
+    const fail = e => {
         if (musicCur !== entry) return;
         musicRelease(entry);
         musicCur = null;
         renderMusic();
-        showError(`曲を再生できませんでした（${item.name}）。ファイルが壊れているか、このブラウザで再生できない形式です`);
-    });
+        console.error(`曲を再生できませんでした（${item.name}）`, e);
+        musicFailed(item, `曲を再生できませんでした（${item.name}）。ファイルが壊れているか、このブラウザで再生できない形式です`, auto);
+    };
+    a.addEventListener("error", () => fail(a.error));
 
     // 前の曲はフェードアウトさせ、新しい曲をすぐ鳴らす
     if (musicCur) musicFadeOut(musicCur);
@@ -252,11 +302,9 @@ async function musicPlay(item) {
     renderMusic();
     try {
         await a.play();
+        musicFails = 0;
     } catch (e) {
-        musicRelease(entry);
-        if (musicCur === entry) { musicCur = null; renderMusic(); }
-        console.error(`曲を再生できませんでした（${item.name}）`, e);
-        showError(`曲を再生できませんでした（${item.name}）。ファイルが壊れているか、このブラウザで再生できない形式です`);
+        fail(e);
     }
 }
 
@@ -284,7 +332,17 @@ function musicFadeOut(entry) {
     }, 50);
 }
 
+// 曲の終わりの動きを変える（鳴っている曲にもその場で効く）
+function setMusicMode(mode) {
+    musicPrefs.mode = mode;
+    $("#mb-mode").value = mode;
+    if (musicCur) musicCur.audio.loop = mode === "one";
+    saveMusicPrefs();
+    renderMusic();
+}
+
 function musicStop() {
+    musicTicket++;   // 次の曲を開いている途中でも、そこで止める
     if (!musicCur) return;
     musicFadeOut(musicCur);
     musicCur = null;
@@ -298,8 +356,12 @@ function renderMusic() {
     const cur = musicCur ? musicCur.item.path : "";
     $$("#mb-songs [data-music]").forEach(b => b.classList.toggle("on", b.dataset.music === cur));
     $("#mb-now").classList.toggle("on", !!musicCur);
-    $("#mb-now-name").textContent = musicCur ? musicCur.item.name : "停止中";
+    // 全曲ループ中は、何曲目かも出す
+    const i = musicList.findIndex(m => m.path === cur);
+    const pos = musicPrefs.mode === "all" && i >= 0 ? `［${i + 1}/${musicList.length}］` : "";
+    $("#mb-now-name").textContent = musicCur ? pos + musicCur.item.name : "停止中";
     $("#mb-stop").disabled = !musicCur;
+    $("#mb-playall").disabled = musicList.length === 0;
     renderMusicTime();
 }
 
@@ -377,7 +439,7 @@ function initMusic() {
     $("#mb-vol").value = musicPrefs.vol;
     $("#mb-vol-num").textContent = musicPrefs.vol;
     $("#mb-fade").value = String(musicPrefs.fade);
-    $("#mb-loop").checked = musicPrefs.loop;
+    $("#mb-mode").value = musicPrefs.mode;
 
     $("#mb-songs").addEventListener("click", e => {
         const b = e.target.closest("[data-music]");
@@ -385,7 +447,14 @@ function initMusic() {
         // 鳴っている曲をもう一度押したら止める
         if (musicCur && musicCur.item.path === b.dataset.music) return musicStop();
         const item = musicList.find(m => m.path === b.dataset.music);
-        if (item) musicPlay(item);
+        // 全曲ループなら、押した曲から順に続く
+        if (item) { musicFails = 0; musicPlay(item, musicPrefs.mode === "all"); }
+    });
+    $("#mb-playall").addEventListener("click", () => {
+        if (musicList.length === 0) return;
+        setMusicMode("all");
+        musicFails = 0;
+        musicPlay(musicList[0], true);
     });
     $("#mb-stop").addEventListener("click", musicStop);
     $("#mb-vol").addEventListener("input", e => {
@@ -395,11 +464,7 @@ function initMusic() {
     });
     $("#mb-vol").addEventListener("change", saveMusicPrefs);
     $("#mb-fade").addEventListener("change", e => { musicPrefs.fade = Number(e.target.value); saveMusicPrefs(); });
-    $("#mb-loop").addEventListener("change", e => {
-        musicPrefs.loop = e.target.checked;
-        if (musicCur) musicCur.audio.loop = musicPrefs.loop;
-        saveMusicPrefs();
-    });
+    $("#mb-mode").addEventListener("change", e => setMusicMode(e.target.value));
     $("#mb-sink").addEventListener("change", e => musicSetSink(e.target.value));
     $("#mb-folder").addEventListener("click", pickMusicFolder);
     // Safariなど：ファイル選択の仕組みでフォルダを選んだとき
