@@ -18,3 +18,7 @@ penalties/*
 # 音楽（各自の音源・著作物のため）もフォルダだけ残して中身は除外する
 music/*
 !music/.gitkeep
+
+# 素材出し（選手の氏名・写真を含む）もフォルダだけ残して中身は除外する
+media/*
+!media/.gitkeep

@@ -58,12 +58,26 @@
             </div>
         </div>
 
+        <!-- 素材出し（選手紹介スライド・次戦告知・VTR・ロゴ動画・ライブ）。出している間は得点板・対戦バナーの上に全画面で重ねる（反則・演出動画よりは下） -->
+        <div class="md hidden" id="md">
+            <img class="md-img" id="md-img-a" alt="">
+            <img class="md-img" id="md-img-b" alt="">
+            <video class="md-video" id="md-video" playsinline preload="auto"></video>
+            <video class="md-cam" id="md-cam-1" muted playsinline autoplay></video>
+            <video class="md-cam" id="md-cam-2" muted playsinline autoplay></video>
+            <div class="md-fx" id="md-fx"><i class="md-flash" id="md-flash"></i></div>
+            <div class="md-bar l" id="md-bar-l"></div>
+            <div class="md-bar r" id="md-bar-r"></div>
+            <div class="md-live-label" id="md-live-label">LIVE（OBSの映像がここに出ます）</div>
+        </div>
+
         <!-- 反則の画像。出している間は得点板・対戦バナーの上に全画面で重ねる（演出動画よりは下） -->
         <div class="pen hidden" id="pen"><img id="pen-img" alt=""></div>
 
         <!-- 演出動画（TD・FG）。流れている間は得点板の上に全画面で重ねる -->
         <div class="fx hidden" id="fx"><video id="fx-video" playsinline preload="auto"></video></div>
     </div>
+    <script src="js/media_loops.js"></script>
     <script src="js/scoreboard.js"></script>
 </body>
 </html>

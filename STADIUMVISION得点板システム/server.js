@@ -9,7 +9,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 
-const PORT = 3006;
+const PORT = Number(process.env.PORT) || 3006;   // 試験用に別のポートで動かすときだけ PORT を指定する。指定が無ければ3006
 const DATA_DIR = path.join(__dirname, 'data');
 const STATE_FILE = path.join(DATA_DIR, 'state.json');
 const LOGO_DIR = path.join(__dirname, 'logos');
@@ -28,6 +28,24 @@ const MUSIC_DIR = path.join(__dirname, 'music');
 const MUSIC_EXTS = ['.mp3', '.wav', '.m4a', '.aac', '.ogg', '.flac'];
 // 曲のファイル名の頭の「01_」は並び順の番号（ボタンには番号を除いた曲名を出す）
 const MUSIC_NAME_RE = /^(\d+)_(.+)$/;
+
+// 素材出し（選手紹介スライド・次戦告知・VTR・ロゴ動画など）。media/ フォルダの中身が、管理画面の「素材出し」の一覧になる
+//   media/<種類>/<グループ>/<ファイル>   例: media/1_選手紹介/早稲田/7.QB_99_山田太郎.jpg
+//   media/<種類>/<ファイル> でもよい（グループなし）。種類・グループ・ファイルの頭の「1_」「7.」は並び順の番号
+const MEDIA_DIR = path.join(__dirname, 'media');
+const MEDIA_IMAGE_EXTS = ['.png', '.jpg', '.jpeg', '.webp'];
+const MEDIA_VIDEO_EXTS = ['.mp4', '.webm', '.m4v'];
+// 管理画面で「ファイル／フォルダを読み込む」で選んだ素材の入れ先：media/4_読み込み/<グループ>/ 。読み込みでは、すでにある素材を上書きしない
+const MEDIA_IMPORT_CAT = '4_読み込み';
+try { fs.mkdirSync(path.join(MEDIA_DIR, MEDIA_IMPORT_CAT), { recursive: true }); } catch (e) { console.error(`[素材] 「その他」のフォルダを作れませんでした（${e.code || e.message}）`); }
+const MAX_MEDIA_IMPORT_BYTES = 2 * 1024 * 1024 * 1024;
+const MEDIA_LIVE = 'live:obs';
+// ライブ：カメラ1・カメラ2（外付けカメラ・キャプチャーボードを、ブラウザで直接開く）、カメラ1・2を左右に並べる、OBSの映像（OBSの映像キャプチャデバイスを、透明な穴から見せる）
+const MEDIA_LIVES = [MEDIA_LIVE, 'live:cam1', 'live:cam2', 'live:cam12'];
+// ファイルではない特別な項目：対戦バナーを出す／得点板に戻す（バナー・素材・反則・演出を全部下げる）
+const MEDIA_CONTROLS = ['banner:show', 'board:clear'];   // ライブ映像（OBSの映像を、中央の16:9の穴から見せる）。ファイルではない特別な項目
+const MEDIA_ORDER_RE = /^(\d+)[._ ](.+)$/;                 // 「7.QB_99_山田太郎」「1_選手紹介」の、番号と名前
+const MEDIA_PLAYER_RE = /^([A-Za-z]+)_(\d+)_(.+)$/;         // 「QB_99_山田太郎」＝ ポジション_背番号_氏名
 
 // ロゴの縁取り（色と太さ）の初期値：白・5
 const OUTLINE_MAX = 12;
@@ -50,6 +68,19 @@ function defaultBanner() {
     };
 }
 
+// 素材出しの初期値
+function defaultMedia() {
+    return {
+        preview: "",       // PREVIEWに入れている素材（空＝なし）。管理画面を開いたすべての端末で同じものが見える
+        program: "",       // いまビジョンに出している素材（空＝出していない）
+        startedAt: 0,      // 出し始めた時刻（ミリ秒）。動画の再生位置を、すべての表示画面でそろえる
+        loop: false,       // 動画をくり返すか
+        autoNext: true,    // TAKEしたら、次の素材を自動でPREVIEWに入れるか
+        dynamic: true,     // 画像の切り替えを、勢いのある演出（斜めのワイプ・光・ズーム）にするか。オフならふわっと切り替える
+        cameras: { cam1: { deviceId: "", label: "" }, cam2: { deviceId: "", label: "" } }   // ライブで使うカメラ（deviceId は選んだブラウザでの番号、label は名前。別のブラウザでは名前で探す）
+    };
+}
+
 // 初めて起動したときの状態（保存ファイルがまだ無いときだけ使う）
 function initialState() {
     return {
@@ -66,7 +97,8 @@ function initialState() {
         fgVideo: "",          // FG(+3)の演出動画（チーム共通）
         effectsOn: true,      // TD(+6)・FG(+3)を押したときに演出動画を流すか
         banner: defaultBanner(),
-        penalty: ""           // いまビジョンに出している反則の画像（penalties/ フォルダの画像。空なら出さない）
+        penalty: "",          // いまビジョンに出している反則の画像（penalties/ フォルダの画像。空なら出さない）
+        media: defaultMedia()
     };
 }
 
@@ -74,7 +106,7 @@ function initialState() {
 // 状態のチェック（おかしな値は受け付けずにエラーを返す）
 // ==========================================================================
 const TEAM_KEYS = ['name', 'color', 'logo', 'outline', 'tdVideo', 'q', 'to'];
-const STATE_KEYS = ['tournament', 'home', 'away', 'period', 'possession', 'down', 'togo', 'ballOn', 'showDown', 'showBall', 'fgVideo', 'effectsOn', 'banner', 'penalty'];
+const STATE_KEYS = ['tournament', 'home', 'away', 'period', 'possession', 'down', 'togo', 'ballOn', 'showDown', 'showBall', 'fgVideo', 'effectsOn', 'banner', 'penalty', 'media'];
 
 // ロゴの指定（空＝ロゴなし、または logos/ フォルダ内の画像）をチェックする
 function validateLogo(v, label) {
@@ -188,6 +220,125 @@ function listMusic() {
         .sort((a, b) => (a.no === null) - (b.no === null) || (a.no - b.no) || a.name.localeCompare(b.name, 'ja'));
 }
 
+// 素材の指定（空・ライブ・media/ の中のファイル）の形をチェックする。ファイルがあるかは、操作のときに確かめる
+function validateMediaRef(v, label) {
+    if (typeof v !== 'string') return `素材出し: ${label}の指定が正しくありません`;
+    if (v === '' || MEDIA_LIVES.includes(v) || MEDIA_CONTROLS.includes(v)) return null;
+    // 反則の画像（penalties/）・演出動画（videos/）も、素材出しの一覧に並べて、同じ PREVIEW→TAKE で出す。形だけを確かめる（ファイルがあるかは、操作のときに確かめる）
+    if (/^penalties\/[^\/\\:]+$/.test(v) && !v.includes('..')) return PENALTY_EXTS.includes(path.extname(v).toLowerCase()) ? null : `素材出し: ${label}の形式に対応していません (${v})`;
+    if (/^videos\/[^\/\\:]+$/.test(v) && !v.includes('..')) return VIDEO_EXTS.includes(path.extname(v).toLowerCase()) ? null : `素材出し: ${label}の形式に対応していません (${v})`;
+    const segs = v.split('/');
+    if (segs[0] !== 'media' || segs.length < 3 || segs.length > 4 || segs.some(s => s === '' || s === '.' || s === '..' || /[\\:]/.test(s))) return `素材出し: ${label}の指定が正しくありません (${v})`;
+    const ext = path.extname(v).toLowerCase();
+    if (!MEDIA_IMAGE_EXTS.includes(ext) && !MEDIA_VIDEO_EXTS.includes(ext)) return `素材出し: ${label}の形式に対応していません (${v})`;
+    return null;
+}
+
+function validateMedia(m) {
+    if (!m || typeof m !== 'object' || Array.isArray(m) || !sameKeys(m, ['preview', 'program', 'startedAt', 'loop', 'autoNext', 'dynamic', 'cameras'])) return '素材出しの設定の項目が正しくありません';
+    const e = validateMediaRef(m.preview, 'PREVIEW') || validateMediaRef(m.program, 'いま出している素材');
+    if (e) return e;
+    if (!isInt(m.startedAt, 0, Number.MAX_SAFE_INTEGER)) return '素材出し: 開始時刻が正しくありません';
+    if (typeof m.loop !== 'boolean' || typeof m.autoNext !== 'boolean' || typeof m.dynamic !== 'boolean') return '素材出し: 設定の値が正しくありません';
+    if (!m.cameras || typeof m.cameras !== 'object' || Array.isArray(m.cameras) || !sameKeys(m.cameras, ['cam1', 'cam2'])) return '素材出し: カメラの設定の項目が正しくありません';
+    for (const k of ['cam1', 'cam2']) {
+        const c = m.cameras[k];
+        if (!c || typeof c !== 'object' || Array.isArray(c) || !sameKeys(c, ['deviceId', 'label'])) return `素材出し: ${k === 'cam1' ? 'カメラ1' : 'カメラ2'}の設定が正しくありません`;
+        if (typeof c.deviceId !== 'string' || c.deviceId.length > 300 || typeof c.label !== 'string' || c.label.length > 300) return `素材出し: ${k === 'cam1' ? 'カメラ1' : 'カメラ2'}の設定が長すぎます`;
+    }
+    return null;
+}
+
+// ファイルの並び順の番号と名前に分ける（「7.QB_99_山田太郎」→ no=7）。番号が無ければ no=null
+function splitOrder(stem) {
+    const m = MEDIA_ORDER_RE.exec(stem);
+    return m ? { no: Number(m[1]), rest: m[2] } : { no: null, rest: stem };
+}
+
+// 素材の一覧。呼ばれるたびにフォルダを読み直す（素材を足してもサーバーの再起動は要らない）。
+// フォルダを読めないときは、黙って空にせず例外にする。対応していないファイルは problems に入れて知らせる
+function listMedia() {
+    const problems = [];
+    const byOrder = (a, b) => (a.no === null) - (b.no === null) || (a.no - b.no) || a.name.localeCompare(b.name, 'ja', { numeric: true });
+    const itemOf = (rel, file) => {
+        const ext = path.extname(file).toLowerCase();
+        const kind = MEDIA_IMAGE_EXTS.includes(ext) ? 'image' : MEDIA_VIDEO_EXTS.includes(ext) ? 'video' : null;
+        if (!kind) { problems.push(`対応していない形式のファイルがあります（${rel}）`); return null; }
+        const { no, rest } = splitOrder(path.basename(file, path.extname(file)));
+        const p = MEDIA_PLAYER_RE.exec(rest);
+        return { path: rel, kind, no, name: rest, label: p ? `${p[1].toUpperCase()} #${p[2]} ${p[3]}` : rest, pos: p ? p[1].toUpperCase() : '', jersey: p ? Number(p[2]) : null };
+    };
+    const readDir = dir => fs.readdirSync(dir, { withFileTypes: true }).filter(d => !d.name.startsWith('.') && !d.name.startsWith('~$'));
+    const categories = readDir(MEDIA_DIR).filter(d => d.isDirectory()).map(cd => {
+        const co = splitOrder(cd.name);
+        const catDir = path.join(MEDIA_DIR, cd.name);
+        const groups = [];
+        const loose = [];
+        readDir(catDir).forEach(e => {
+            if (e.isFile()) {
+                const it = itemOf(`media/${cd.name}/${e.name}`, e.name);
+                if (it) loose.push(it);
+            } else if (e.isDirectory()) {
+                const go = splitOrder(e.name);
+                const items = readDir(path.join(catDir, e.name)).filter(f => f.isFile())
+                    .map(f => itemOf(`media/${cd.name}/${e.name}/${f.name}`, f.name)).filter(Boolean).sort(byOrder);
+                groups.push({ name: go.rest, no: go.no, folder: e.name, items });
+            }
+        });
+        if (loose.length) groups.unshift({ name: '', no: null, folder: '', items: loose.sort(byOrder) });
+        groups.sort((a, b) => (a.name === '' ? -1 : b.name === '' ? 1 : byOrder(a, b)));
+        return { name: cd.name === MEDIA_IMPORT_CAT ? 'その他' : co.rest, no: co.no, folder: cd.name, groups };
+    }).sort(byOrder);
+    // 反則・演出動画・バナー・得点板：素材のフォルダではなく、すでにあるものを、素材出しの一覧にも並べる
+    const virt = (key, name, groups) => categories.push({ name, no: null, folder: '', key, virtual: true, groups });
+    const penGroups = new Map();
+    listPenalties().forEach(p => {
+        const g = p.yards === null ? 'その他' : `${p.yards}ヤード`;
+        if (!penGroups.has(g)) penGroups.set(g, []);
+        penGroups.get(g).push({ path: p.path, kind: 'image', no: p.no, name: p.name, label: p.no === null ? p.name : `${p.name}`, pos: '', jersey: null });
+    });
+    virt('__pen', '反則', [...penGroups.entries()].map(([g, items]) => ({ name: g, no: null, folder: `pen-${g}`, items })));
+    const fxGroups = { 'TD': [], 'FG': [], 'その他': [] };
+    fs.readdirSync(VIDEO_DIR).filter(f => VIDEO_EXTS.includes(path.extname(f).toLowerCase())).sort((a, b) => a.localeCompare(b, 'ja')).forEach(f => {
+        const stem = path.basename(f, path.extname(f));
+        const g = /^(touchdown_|TD[ _])/i.test(stem) ? 'TD' : /^(fieldgoal|kick)/i.test(stem) ? 'FG' : 'その他';
+        fxGroups[g].push({ path: `videos/${f}`, kind: 'video', no: null, name: stem, label: stem.replace(/^(touchdown_|TD[ _])/i, 'TD ').replace(/_/g, ' '), pos: '', jersey: null });
+    });
+    virt('__fx', '演出動画（TD・FG）', Object.entries(fxGroups).filter(([, items]) => items.length).map(([g, items]) => ({ name: g, no: null, folder: `fx-${g}`, items })));
+    virt('__ctl', 'バナー・得点板', [{ name: '', no: null, folder: 'ctl', items: [
+        { path: 'banner:show', kind: 'control', no: null, name: '対戦バナー', label: '対戦バナーを出す（①から）', pos: '', jersey: null },
+        { path: 'board:clear', kind: 'control', no: null, name: '得点板', label: '得点板に戻す（バナー・素材・反則・演出を全部下げる）', pos: '', jersey: null }
+    ] }]);
+    // ライブ（ファイルではない特別な項目）は、いつも最後に付ける
+    categories.push({ name: 'ライブ', no: null, folder: '', key: '__live', virtual: true, groups: [{ name: '', no: null, folder: '', items: [
+        { path: 'live:cam1', kind: 'live', no: null, name: 'カメラ1', label: 'カメラ1（中央に出す）', pos: '', jersey: null },
+        { path: 'live:cam2', kind: 'live', no: null, name: 'カメラ2', label: 'カメラ2（中央に出す）', pos: '', jersey: null },
+        { path: 'live:cam12', kind: 'live', no: null, name: 'カメラ1・2', label: 'カメラ1・2（左右に並べて出す）', pos: '', jersey: null },
+        { path: MEDIA_LIVE, kind: 'live', no: null, name: 'OBSの映像', label: 'OBSの映像（OBSの映像キャプチャを、中央の穴から見せる）', pos: '', jersey: null }
+    ] }] });
+    return { categories, problems };
+}
+
+// 素材のファイルが実在するか（操作のときに確かめる）
+function mediaFileExists(ref) {
+    if (MEDIA_LIVES.includes(ref) || MEDIA_CONTROLS.includes(ref)) return true;
+    if (validateMediaRef(ref, '素材')) return false;
+    if (ref.startsWith('penalties/')) return validatePenalty(ref) === null;
+    if (ref.startsWith('videos/')) return validateVideo(ref, '演出動画') === null;
+    const full = path.join(__dirname, ...ref.split('/'));
+    return full.startsWith(MEDIA_DIR + path.sep) && fs.existsSync(full);
+}
+
+// 同じグループの中で、いまの素材の前後の素材
+function mediaSibling(ref, delta) {
+    const { categories } = listMedia();
+    for (const c of categories) for (const g of c.groups) {
+        const i = g.items.findIndex(it => it.path === ref);
+        if (i >= 0) return { items: g.items, index: i, target: g.items[i + delta] || null };
+    }
+    return null;
+}
+
 function isInt(v, min, max) {
     return Number.isInteger(v) && v >= min && v <= max;
 }
@@ -226,7 +377,7 @@ function validateState(s) {
     const fgErr = validateVideo(s.fgVideo, 'FG演出動画');
     if (fgErr) return fgErr;
     if (typeof s.effectsOn !== 'boolean') return '演出動画のオン・オフの値が正しくありません';
-    return validateBanner(s.banner) || validatePenalty(s.penalty);
+    return validateBanner(s.banner) || validatePenalty(s.penalty) || validateMedia(s.media);
 }
 
 // ==========================================================================
@@ -286,6 +437,26 @@ function loadState() {
         // 反則の表示はその場かぎりのもの。起動し直したときに、急にビジョンへ出ないよう消してから始める
         console.log(`[起動] 前回の終了時に出ていた反則表示（${s.penalty}）を消して始めます`);
         s.penalty = '';
+    }
+    if (!('media' in s)) {
+        s.media = defaultMedia();
+        console.log('[起動] 以前の形式の保存データのため、素材出しの設定（何も出していない状態）を追加しました');
+    } else if (s.media && typeof s.media === 'object' && s.media.program !== '') {
+        // 素材の表示はその場かぎりのもの。起動し直したときに、急にビジョンへ出ないよう消してから始める
+        console.log(`[起動] 前回の終了時に出ていた素材（${s.media.program}）を消して始めます`);
+        s.media.program = '';
+    }
+    if (s.media && typeof s.media === 'object' && !('cameras' in s.media)) {
+        s.media.cameras = { cam1: { deviceId: '', label: '' }, cam2: { deviceId: '', label: '' } };
+        console.log('[起動] 以前の形式の保存データのため、素材出しのカメラの設定（未選択）を追加しました');
+    }
+    if (s.media && typeof s.media === 'object' && !('dynamic' in s.media)) {
+        s.media.dynamic = true;
+        console.log('[起動] 以前の形式の保存データのため、素材出しの「勢いのある切り替え」（オン）を追加しました');
+    }
+    if (s.media && typeof s.media === 'object' && s.media.preview !== '' && validateMediaRef(s.media.preview, 'PREVIEW') === null && !mediaFileExists(s.media.preview)) {
+        console.log(`[起動] PREVIEWに入っていた素材（${s.media.preview}）が見つからないため、PREVIEWを空にします`);
+        s.media.preview = '';
     }
     const err = validateState(s);
     if (err) throw new Error(`保存データ(${STATE_FILE})の内容が正しくありません: ${err}`);
@@ -458,6 +629,12 @@ function applyControl(action, val, team, q) {
             if (!next.fgVideo) throw new Error('FG演出動画が登録されていません');
             effect = { video: next.fgVideo, label: 'FG' };
             break;
+        case 'playVideo': {          // 得点板のチームに関係なく、指定した動画（videos/ の中）を流す。会場の得点盤を使い、バナーだけを出す場合に、TD・FGを直接流すための操作 (val=videos/ファイル名)
+            const err = validateVideo(String(val || ''), '演出動画');
+            if (err || !val) throw new Error(err || 'val に流す動画（例: videos/touchdown_fighters.mp4）を指定してください');
+            effect = { video: val, label: path.basename(val, path.extname(val)).replace(/^(touchdown_|TD[ _])/i, 'TD ') };
+            break;
+        }
         case 'stopEffect':           // 流れている演出動画を止めて得点板に戻す
             stop = true;
             break;
@@ -485,6 +662,89 @@ function applyControl(action, val, team, q) {
         }
         case 'hidePenalty':          // 反則の表示を消す
             next.penalty = '';
+            break;
+        case 'mediaPreview': {       // 素材をPREVIEWに入れる（ビジョンには出ない） (val=素材のパス。例: media/1_選手紹介/早稲田/7.QB_99_山田太郎.jpg)
+            const e = validateMediaRef(String(val || ''), '素材');
+            if (e || !val) throw new Error(e || 'val にPREVIEWへ入れる素材を指定してください');
+            if (!mediaFileExists(val)) throw new Error(`素材が見つかりません（${val}）。一覧を読み直してください`);
+            next.media.preview = val;
+            break;
+        }
+        case 'mediaTake': {          // PREVIEWの素材をビジョンに出す（val を付けると、その素材を直接出す）
+            const ref = val !== undefined ? String(val) : next.media.preview;
+            if (!ref) throw new Error('PREVIEWに素材が入っていません。先に一覧から選んでください');
+            const e = validateMediaRef(ref, '素材');
+            if (e) throw new Error(e);
+            if (!mediaFileExists(ref)) throw new Error(`素材が見つかりません（${ref}）。一覧を読み直してください`);
+            // 素材のフォルダのもの以外：すでにある反則・演出動画・バナー・得点板の操作を、ここから行う
+            if (ref.startsWith('penalties/')) {          // 反則の画像を出す（PREVIEWは、そのまま）
+                next.penalty = ref;
+                next.media.preview = ref;
+                break;
+            }
+            if (ref.startsWith('videos/')) {             // 演出動画（TD・FG）を流す
+                effect = { video: ref, label: path.basename(ref, path.extname(ref)).replace(/^(touchdown_|TD[ _])/i, 'TD ') };
+                next.media.preview = ref;
+                break;
+            }
+            if (ref === 'banner:show') {                 // 対戦バナーを出す（出ている素材は下げる。素材が上に重なって、バナーが見えなくなるため）
+                if (!next.banner.matches.some(m => m.show)) throw new Error('「表示する」にチェックの入った対戦が1件もないため、バナーを出せません');
+                next.banner.active = true;
+                next.banner.startedAt = Date.now();
+                next.media.program = '';
+                next.media.preview = ref;
+                break;
+            }
+            if (ref === 'board:clear') {                 // 得点板に戻す：バナー・素材・反則・演出動画を全部下げる
+                next.banner.active = false;
+                next.media.program = '';
+                next.penalty = '';
+                stop = true;
+                next.media.preview = ref;
+                break;
+            }
+            next.media.program = ref;
+            next.media.startedAt = Date.now();
+            // 自動で次へ：同じグループの次の素材をPREVIEWに入れる（最後ならそのまま）
+            if (next.media.autoNext) {
+                const sib = mediaSibling(ref, 1);
+                next.media.preview = sib && sib.target ? sib.target.path : ref;
+            } else {
+                next.media.preview = ref;
+            }
+            break;
+        }
+        case 'mediaNext':
+        case 'mediaPrev': {          // PREVIEWを、同じグループの次・前の素材へ動かす
+            const cur = next.media.preview;
+            if (!cur) throw new Error('PREVIEWに素材が入っていません');
+            const sib = mediaSibling(cur, action === 'mediaNext' ? 1 : -1);
+            if (!sib) throw new Error(`PREVIEWの素材が一覧に見つかりません（${cur}）。一覧を読み直してください`);
+            if (!sib.target) throw new Error(action === 'mediaNext' ? '最後の素材です' : '最初の素材です');
+            next.media.preview = sib.target.path;
+            break;
+        }
+        case 'mediaClear':           // 素材を下げる（バナー・得点板に戻る）
+            next.media.program = '';
+            break;
+        case 'mediaEnded': {         // 表示画面からの合図：動画が終わった・素材を出せなかった。いま出している素材（開始時刻が同じもの）だけを下げる
+            if (String(next.media.startedAt) !== String(val) || next.media.program === '') return { next: state, effect: null, stop: false, noop: true };
+            next.media.program = '';
+            break;
+        }
+        case 'mediaToggleLoop':      // 動画のくり返しの切り替え。val=true/false を付けると、その値にする（管理画面はこちら）
+        case 'mediaSetLoop':
+            if (val !== undefined && val !== 'true' && val !== 'false') throw new Error('val は true か false を指定してください');
+            next.media.loop = val === undefined ? !next.media.loop : val === 'true';
+            break;
+        case 'mediaSetDynamic':      // 画像の切り替えを、勢いのある演出にするか (val=true/false)
+            if (val !== 'true' && val !== 'false') throw new Error('val は true か false を指定してください');
+            next.media.dynamic = val === 'true';
+            break;
+        case 'mediaToggleAutoNext':  // TAKEしたら次を自動でPREVIEWへ、の切り替え（val=true/false で値を指定できる）
+        case 'mediaSetAutoNext':
+            if (val !== undefined && val !== 'true' && val !== 'false') throw new Error('val は true か false を指定してください');
+            next.media.autoNext = val === undefined ? !next.media.autoNext : val === 'true';
             break;
         case 'setPeriod':            // val=1〜5 (5=OT)
             next.period = num();
@@ -736,6 +996,213 @@ function handleRequest(req, res) {
         return sendJson(res, 200, listPenalties());
     }
 
+    // 3.555 サーバーの時計（管理画面が、自分の時計とのずれを測るため。素材の動画の「出し始めた時刻」はサーバーの時計で記録している）
+    if (pathname === '/api/time') {
+        if (req.method !== 'GET') return sendJson(res, 405, { error: 'GET で呼び出してください' });
+        return sendJson(res, 200, { now: Date.now() });
+    }
+
+    // 3.56 素材出しの一覧（media/ フォルダの中身。呼ばれるたびに読み直す）
+    if (pathname === '/api/media') {
+        if (req.method !== 'GET') return sendJson(res, 405, { error: 'GET で呼び出してください' });
+        try {
+            return sendJson(res, 200, listMedia());
+        } catch (e) {
+            console.error(`[素材一覧エラー] ${e.message}`);
+            return sendJson(res, 500, { error: `素材のフォルダを読めませんでした（${e.code || e.message}）` });
+        }
+    }
+
+    // 3.57 素材の読み込み（管理画面で選んだファイル・フォルダの中身を、media/4_読み込み/<グループ>/ に入れる）
+    // ライブと同じく、フォルダに前もって入れなくても、その場で素材出しの一覧に出して、PREVIEW→TAKEで出せるようにする
+    if (pathname === '/api/media/upload') {
+        if (req.method !== 'POST') return sendJson(res, 405, { error: 'POST で呼び出してください' });
+        const clean = (s, max) => String(s || '').replace(/[\\\/:*?"<>|\x00-\x1f]+/g, '_').replace(/^[.\s~]+|[.\s]+$/g, '').slice(0, max);
+        // 追加先：cat（種類のフォルダ名）を指定すると、その種類の中へ入れる（グループが空なら、種類の直下）。指定が無ければ従来どおり 4_読み込み/<グループ>
+        const reqCat = reqUrl.searchParams.get('cat');
+        let cat = MEDIA_IMPORT_CAT;
+        if (reqCat) {
+            if (reqCat.startsWith('.') || /[\\/:]/.test(reqCat) || reqCat !== clean(reqCat, 80)) return sendJson(res, 400, { error: `追加先の種類の名前が正しくありません（${reqCat}）` });
+            const catDirFull = path.join(MEDIA_DIR, reqCat);
+            if (reqCat !== MEDIA_IMPORT_CAT && !(fs.existsSync(catDirFull) && fs.statSync(catDirFull).isDirectory())) return sendJson(res, 400, { error: `追加先の種類が見つかりません（${reqCat}）。一覧を読み直してください` });
+            cat = reqCat;
+        }
+        const group = clean(reqUrl.searchParams.get('group'), 60) || (reqCat ? '' : 'ファイル');
+        if (reqCat && !group && String(reqUrl.searchParams.get('group') || '').trim() !== '') return sendJson(res, 400, { error: `グループの名前に使えない名前です（${reqUrl.searchParams.get('group')}）。フォルダの名前を変えてから、もう一度選んでください` });
+        const original = path.basename(String(reqUrl.searchParams.get('filename') || '').replace(/\\/g, '/'));
+        const ext = path.extname(original).toLowerCase();
+        if (![...MEDIA_IMAGE_EXTS, ...MEDIA_VIDEO_EXTS].includes(ext)) return sendJson(res, 400, { error: `対応していない形式です（${original}）。PNG・JPEG・WEBP の画像、MP4・WEBM・M4V の動画を選んでください` });
+        const base = clean(path.basename(original, path.extname(original)), 100);
+        if (!base) return sendJson(res, 400, { error: `ファイル名が正しくありません（${original}）` });
+        if (Number(req.headers['content-length'] || 0) > MAX_MEDIA_IMPORT_BYTES) return sendJson(res, 413, { error: `ファイルが大きすぎます（2GBまで）: ${original}` });
+        const dir = group ? path.join(MEDIA_DIR, cat, group) : path.join(MEDIA_DIR, cat);
+        try {
+            fs.mkdirSync(dir, { recursive: true });
+        } catch (e) {
+            return sendJson(res, 500, { error: `読み込み先のフォルダを作れませんでした（${e.code || e.message}）` });
+        }
+        // 受け取り途中のファイルは、一時的な名前（頭が「.」なので一覧には出ない）で保存し、全部届いてから正式な名前にする
+        const tmp = path.join(dir, `.upload_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.part`);
+        const ws = fs.createWriteStream(tmp);
+        let size = 0;
+        let failed = false;
+        const fail = (code, msg) => {
+            if (failed) return;
+            failed = true;
+            ws.destroy();
+            fs.rm(tmp, { force: true }, () => {});
+            console.error(`[素材読み込み失敗] ${msg}`);
+            sendJson(res, code, { error: msg });
+        };
+        req.on('data', chunk => {
+            size += chunk.length;
+            if (size > MAX_MEDIA_IMPORT_BYTES) { fail(413, `ファイルが大きすぎます（2GBまで）: ${original}`); req.destroy(); }
+        });
+        req.on('aborted', () => fail(400, `受け取りが途中で止まりました（${original}）`));
+        ws.on('error', e => fail(500, `保存できませんでした（${original}：${e.code || e.message}）`));
+        ws.on('finish', () => {
+            if (failed) return;
+            if (size === 0) return fail(400, `ファイルが空です（${original}）`);
+            const rel = n => group ? `media/${cat}/${group}/${n}` : `media/${cat}/${n}`;
+            // 中身がまったく同じファイルが、この読み込み先にすでにあれば、それを使う（同じ素材を増やさない）
+            let same;
+            try {
+                same = findSameFile(dir, [...MEDIA_IMAGE_EXTS, ...MEDIA_VIDEO_EXTS], tmp);
+            } catch (e) {
+                return fail(500, `確認できませんでした（${original}：${e.code || e.message}）`);
+            }
+            if (same) {
+                fs.rmSync(tmp, { force: true });
+                console.log(`[素材読み込み] 中身が同じ素材が読み込み済みのため、それを使います: ${rel(same)}`);
+                return sendJson(res, 200, { path: rel(same), reused: true });
+            }
+            // 中身が違うのに名前が同じときは、上書きせず番号を付けて保存する
+            let name = base + ext;
+            for (let n = 2; fs.existsSync(path.join(dir, name)); n++) name = `${base}_${n}${ext}`;
+            try {
+                renameWithRetry(tmp, path.join(dir, name));
+            } catch (e) {
+                return fail(500, `保存できませんでした（${original}：${e.code || e.message}）`);
+            }
+            console.log(`[素材読み込み] ${rel(name)} (${(size / 1024 / 1024).toFixed(1)}MB)`);
+            sendJson(res, 200, { path: rel(name) });
+        });
+        req.pipe(ws);
+        return;
+    }
+
+    // 3.58 素材の削除（完全には消さない：data/media_deleted/<日時>/ に、元と同じ場所の形のまま移す。戻すときは、そこから media/ へ戻す）
+    //   path=media/<種類>/<グループ>/<ファイル>（ファイル1つ）／ cat=<種類>&group=<グループ>（グループごと）
+    //   いまビジョンに出している素材は、削除しない。PREVIEWに入っているものは、PREVIEWを空にしてから移す
+    if (pathname === '/api/media/delete') {
+        if (req.method !== 'POST') return sendJson(res, 405, { error: 'POST で呼び出してください' });
+        const ref = reqUrl.searchParams.get('path') || '';
+        const dCat = reqUrl.searchParams.get('cat') || '';
+        const dGroup = reqUrl.searchParams.get('group') || '';
+        const badSeg = x => x === '' || x === '.' || x === '..' || x.startsWith('.') || /[\\/:]/.test(x);
+        let segs, isGroup = false, root = 'media', rootDir = MEDIA_DIR;   // 演出動画（videos/）も、同じ方法で削除できる
+        if (ref) {
+            if (validateMediaRef(ref, '素材') || !(ref.startsWith('media/') || ref.startsWith('videos/'))) return sendJson(res, 400, { error: `削除できない素材の指定です（${ref}）` });
+            if (ref.startsWith('videos/')) { root = 'videos'; rootDir = VIDEO_DIR; }
+            segs = ref.split('/').slice(1);
+        } else if (dCat && dGroup) {
+            if (badSeg(dCat) || badSeg(dGroup)) return sendJson(res, 400, { error: '削除するグループの指定が正しくありません' });
+            segs = [dCat, dGroup];
+            isGroup = true;
+        } else {
+            return sendJson(res, 400, { error: '削除する素材（path）か、グループ（cat と group）を指定してください' });
+        }
+        const full = path.join(rootDir, ...segs);
+        if (!full.startsWith(rootDir + path.sep)) return sendJson(res, 400, { error: '削除できない場所です' });
+        let st;
+        try {
+            st = fs.statSync(full);
+        } catch (e) {
+            if (e.code === 'ENOENT') return sendJson(res, 404, { error: '素材が見つかりません。一覧を読み直してください' });
+            console.error(`[素材削除失敗] 確認できませんでした: ${segs.join('/')}: ${e.code || e.message}`);
+            return sendJson(res, 500, { error: `素材を確認できませんでした（${e.code || e.message}）` });
+        }
+        if (isGroup !== st.isDirectory()) return sendJson(res, 400, { error: '指定が正しくありません' });
+        const lc = x => String(x).toLowerCase();
+        const within = r => isGroup ? lc(r).startsWith(lc(`${root}/${segs.join('/')}/`)) : lc(r) === lc(`${root}/${segs.join('/')}`);
+        if (within(state.media.program)) return sendJson(res, 409, { error: 'いまビジョンに出している素材は、削除できません。先に「素材を下げる」を押してください' });
+        // チームのTD演出動画・FG演出動画として登録されている動画は、削除しない（消すと、得点板の操作が「ファイルが見つかりません」で止まるため）
+        if (root === 'videos' && !isGroup) {
+            const me = lc(`videos/${segs[0]}`);
+            if (lc(state.home.tdVideo) === me || lc(state.away.tdVideo) === me) return sendJson(res, 409, { error: 'チームのTD演出動画として登録されているため、削除できません。先に、チームの設定で「未登録」か別の動画にしてください' });
+            if (lc(state.fgVideo) === me) return sendJson(res, 409, { error: 'FG演出動画として登録されているため、削除できません。先に、FGの設定で「未登録」か別の動画にしてください' });
+        }
+        const stamp = new Date().toISOString().replace(/[-:T]/g, '').replace(/\..+$/, '') + '_' + Math.random().toString(36).slice(2, 6);
+        const destSegs = root === 'videos' ? ['videos', ...segs] : segs;     // 動画は videos/ の形のまま移す（media の素材と区別できるように）
+        const dest = path.join(DATA_DIR, 'media_deleted', stamp, ...destSegs);
+        try {
+            fs.mkdirSync(path.dirname(dest), { recursive: true });
+            renameWithRetry(full, dest);
+        } catch (e) {
+            console.error(`[素材削除失敗] ${root}/${segs.join('/')}: ${e.code || e.message}`);
+            return sendJson(res, 500, { error: `削除できませんでした（${e.code || e.message}）` });
+        }
+        console.log(`[素材削除] ${root}/${segs.join('/')} → data/media_deleted/${stamp}/（完全には消していません）`);
+        // PREVIEWに入っていた素材を削除したときは、PREVIEWを空にする（無い素材をTAKEしてしまわないように）
+        if (within(state.media.preview)) {
+            const next = JSON.parse(JSON.stringify(state));
+            next.media.preview = '';
+            const vErr = commit(next);
+            if (vErr) {
+                console.error(`[素材削除] PREVIEWを空にできませんでした: ${vErr}`);
+                broadcastEvent('MEDIA_CHANGED', {});
+                return sendJson(res, 500, { error: `素材は削除しましたが、PREVIEWを空にできませんでした（${vErr}）。PREVIEWを選び直してください` });
+            }
+        }
+        let warning = '';
+        if (root === 'videos' && !isGroup) {
+            // 横長版（videos/wide/ の同じ名前）があれば、いっしょに移す（残すと、同じ名前で入れ直したときに古い横長版が流れるため）
+            const wideFull = path.join(VIDEO_DIR, 'wide', segs[0]);
+            let hasWide = true;
+            try {
+                fs.statSync(wideFull);
+            } catch (e) {
+                if (e.code !== 'ENOENT') {
+                    console.error(`[素材削除失敗] 横長版を確認できません videos/wide/${segs[0]}: ${e.code || e.message}`);
+                    broadcastEvent('MEDIA_CHANGED', {});
+                    return sendJson(res, 500, { error: `動画は削除しましたが、横長版（videos/wide/${segs[0]}）を確認できませんでした（${e.code || e.message}）。手で確かめてください` });
+                }
+                hasWide = false;
+            }
+            if (hasWide) {
+                try {
+                    const wideDest = path.join(DATA_DIR, 'media_deleted', stamp, 'videos', 'wide', segs[0]);
+                    fs.mkdirSync(path.dirname(wideDest), { recursive: true });
+                    renameWithRetry(wideFull, wideDest);
+                    console.log(`[素材削除] videos/wide/${segs[0]} も移しました`);
+                } catch (e) {
+                    console.error(`[素材削除失敗] 横長版 videos/wide/${segs[0]}: ${e.code || e.message}`);
+                    broadcastEvent('MEDIA_CHANGED', {});
+                    return sendJson(res, 500, { error: `動画は削除しましたが、横長版（videos/wide/${segs[0]}）を移せませんでした（${e.code || e.message}）。手で移してください` });
+                }
+            }
+            // 保存データのバックアップ（data/state*.json）が、この動画を指していないか。指していると、バックアップを戻したときにサーバーが起動しない
+            const me = lc(`videos/${segs[0]}`);
+            const users = [];
+            let names = [];
+            try { names = fs.readdirSync(DATA_DIR).filter(f => /^state.*\.json$/i.test(f) && f.toLowerCase() !== path.basename(STATE_FILE).toLowerCase()); } catch (e) { console.error(`[素材削除] data フォルダを読めません: ${e.code || e.message}`); }
+            for (const f of names) {
+                try {
+                    if (lc(fs.readFileSync(path.join(DATA_DIR, f), 'utf8')).includes(me)) users.push(f);
+                } catch (e) {
+                    console.error(`[素材削除] ${f} を読めませんでした: ${e.code || e.message}`);
+                    users.push(`${f}（読めなかったため、確かめられていません）`);
+                }
+            }
+            if (users.length) {
+                warning = `保存データのバックアップ（${users.join('、')}）が、この動画を指しています。そのバックアップを戻すときは、先に、この動画を data\\media_deleted から videos へ戻してください`;
+                console.error(`[素材削除] 注意: ${warning}`);
+            }
+        }
+        broadcastEvent('MEDIA_CHANGED', {});
+        return sendJson(res, 200, { status: 'ok', moved: `data/media_deleted/${stamp}/${destSegs.join('/')}`, ...(warning ? { warning } : {}) });
+    }
+
     // 3.6 表示画面からのお知らせ（動画が再生できなかった等）を管理画面へ伝える
     if (pathname === '/api/notice' && req.method === 'POST') {
         return readBody(req, 4096, (err, body) => {
@@ -758,6 +1225,7 @@ function handleRequest(req, res) {
             console.error(`[操作拒否] ${action}: ${e.message}`);
             return sendJson(res, 400, { error: e.message });
         }
+        if (result.noop) return sendJson(res, 200, { status: 'ok', state, effect: null });   // 何も変えない合図（すでに下がっている素材への「終わった」など）
         const vErr = commit(result.next);
         if (vErr) {
             console.error(`[操作拒否] ${action}: ${vErr}`);
@@ -817,10 +1285,16 @@ function handleRequest(req, res) {
                     'Content-Type': contentType, 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-cache',
                     'Content-Range': `bytes ${start}-${end}/${st.size}`, 'Content-Length': end - start + 1
                 });
-                return fs.createReadStream(filePath, { start, end }).pipe(res);
+                const part = fs.createReadStream(filePath, { start, end });
+                res.on('close', () => part.destroy());   // 相手が閉じたら、ファイルの読み込みをやめる（つかんだままにしない）
+                part.on('error', e => { console.error(`[配信エラー] ${filePath}: ${e.code || e.message}`); res.destroy(); });
+                return part.pipe(res);
             }
             res.writeHead(200, { 'Content-Type': contentType, 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-cache', 'Content-Length': st.size });
-            fs.createReadStream(filePath).pipe(res);
+            const whole = fs.createReadStream(filePath);
+            res.on('close', () => whole.destroy());
+            whole.on('error', e => { console.error(`[配信エラー] ${filePath}: ${e.code || e.message}`); res.destroy(); });
+            whole.pipe(res);
         });
     }
 
@@ -877,11 +1351,42 @@ server.on('error', err => {
 });
 
 // 反則・音楽のフォルダが無ければ作る（以前の版から更新したときなど。作ったことは記録に残す）
-[[PENALTY_DIR, '反則の画像'], [MUSIC_DIR, '音楽']].forEach(([dir, label]) => {
+[[PENALTY_DIR, '反則の画像'], [MUSIC_DIR, '音楽'], [MEDIA_DIR, '素材出しの素材']].forEach(([dir, label]) => {
     if (fs.existsSync(dir)) return;
     fs.mkdirSync(dir, { recursive: true });
     console.log(`[起動] ${label}のフォルダが無かったため作りました: ${dir}`);
 });
+
+// 素材フォルダの見張り：5秒ごとに、フォルダの中身（名前・大きさ・更新時刻）が変わったかを調べ、変わったら管理画面に知らせる
+// （立命館のスライドなどを後から入れたとき、サーバーを再起動せず・ボタンを押さなくても、一覧が新しくなる）
+function mediaSignature() {
+    const parts = [];
+    (function walk(dir, depth) {
+        fs.readdirSync(dir, { withFileTypes: true }).forEach(d => {
+            if (d.name.startsWith('.') || d.name.startsWith('~$')) return;
+            const full = path.join(dir, d.name);
+            if (d.isDirectory()) { parts.push(`D:${full}`); if (depth < 3) walk(full, depth + 1); }
+            else { const st = fs.statSync(full); parts.push(`F:${full}:${st.size}:${st.mtimeMs}`); }
+        });
+    })(MEDIA_DIR, 1);
+    return parts.sort().join('|');
+}
+let mediaSigLast = null;
+let mediaWatchFailed = false;
+setInterval(() => {
+    try {
+        const sig = mediaSignature();
+        mediaWatchFailed = false;
+        if (mediaSigLast !== null && sig !== mediaSigLast) {
+            console.log('[素材] 素材フォルダの中身が変わりました。管理画面の一覧を更新します');
+            broadcastEvent('MEDIA_CHANGED', {});
+        }
+        mediaSigLast = sig;
+    } catch (e) {
+        if (!mediaWatchFailed) console.error(`[素材] 素材フォルダを見張れません（${e.code || e.message}）`);
+        mediaWatchFailed = true;
+    }
+}, 5000);
 
 server.listen(PORT, () => {
     console.log('======================================================================');

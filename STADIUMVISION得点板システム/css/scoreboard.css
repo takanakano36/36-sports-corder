@@ -111,6 +111,7 @@ html, body { width: 100%; height: 100%; background: #000; overflow: hidden; curs
 .bn-root .bn-team.a { right: 40px; }
 .bn-root .bn-team .logo { width: 380px; height: 380px; object-fit: contain; flex: none; }
 .bn-root .bn-team .univ { margin-top: 26px; font-size: 104px; font-weight: 900; line-height: 1; white-space: nowrap; text-shadow: 0 6px 18px rgba(0,0,0,.4); transform-origin: center; }
+.bn-root .bn-team .univ span { display: inline-block; transform-origin: center; }
 .bn-root .bn-team .nick { margin-top: 18px; font-family: var(--font-num); font-weight: 700; font-size: 64px; letter-spacing: .22em; line-height: 1; padding-left: .22em; opacity: .92; white-space: nowrap; }
 .bn-root .bn-team .nick::before, .bn-root .bn-team .nick::after { content: ""; display: inline-block; width: 60px; height: 5px; background: var(--gold); vertical-align: middle; margin: 0 26px 12px; }
 .bn-root .bn-team .nick:empty { display: none; }
@@ -155,11 +156,37 @@ html, body { width: 100%; height: 100%; background: #000; overflow: hidden; curs
 @keyframes bnBarUp  { from { transform: translateY(100%); } to { transform: none; } }
 @keyframes bnWmDrift { from { transform: translateY(0) scale(1); } to { transform: translateY(-30px) scale(1.04); } }
 
-/* 対戦バナー専用の表示画面（?only=banner）：得点板は出さない（対戦が未登録なら黒い画面）。反則の画像は出す */
-.board.only-banner > :not(.bn-root):not(.pen) { display: none !important; }
+/* 対戦バナー専用の表示画面（?only=banner）：得点板は出さない（対戦が未登録なら黒い画面）。素材出し・反則の画像・演出動画は出す */
+.board.only-banner > :not(.bn-root):not(.md):not(.pen):not(.fx) { display: none !important; }
 .board.only-banner { background: #000; }
 
 /* 演出動画（TD・FG）：得点板の上に全画面で重ね、ふわっと出し入れする */
+/* 素材出し（選手紹介スライド・次戦告知・VTR・ロゴ動画・ライブ）：対戦バナーより上、反則・演出動画より下。画面と形が違う素材（16:9の動画など）は、黒い余白を付けて中央に出す */
+.md { position: absolute; inset: 0; z-index: 44; background: #000; opacity: 0; transition: opacity .3s ease; }
+.md.show { opacity: 1; }
+.md-img, .md-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; opacity: 0; transition: opacity .3s ease; }
+.md-img.on, .md-video.on { opacity: 1; }
+/* ライブ（OBSの映像）：中央の16:9だけ透明にして、後ろのOBSの映像を見せる。両側は黒 */
+.md.live { background: #000; }
+html.md-hole .md.live { background: transparent; }
+.md-bar { display: none; position: absolute; top: 0; bottom: 0; background: #000; }
+.md.live .md-bar { display: block; }
+.md-bar.l { left: 0; }
+.md-bar.r { right: 0; }
+html.md-hole, html.md-hole body, html.md-hole .board { background: transparent !important; }
+html.md-hole .board > :not(.md):not(.pen):not(.fx) { display: none !important; }
+/* 勢いのある切り替え（画像）：新しいスライド全体が飛び込んで揺れる。動きは js/scoreboard.js が1コマずつ計算する */
+.md-fx { display: none; position: absolute; inset: 0; z-index: 5; overflow: hidden; pointer-events: none; }
+.md-fx.run { display: block; }
+.md-fx i { position: absolute; inset: 0; display: block; }
+.md-flash { background: #fff; opacity: 0; }
+.md.dyn, .md.dyn .md-img { transition: none !important; }
+/* ライブ（カメラ）：ブラウザで直接開いたカメラの映像。位置と幅は js/scoreboard.js が入れる（中央の16:9／左右に2つ） */
+.md-cam { display: none; position: absolute; top: 0; height: 100%; object-fit: cover; background: #000; }
+.md-cam.on { display: block; }
+.md-live-label { display: none; position: absolute; inset: 0; align-items: center; justify-content: center; color: #8aa; font-size: 28px; letter-spacing: .1em; }
+.md.live.preview-live { background: #101820; }
+.md.live.preview-live .md-live-label { display: flex; }
 /* 反則の画像（対戦バナーより上、演出動画より下） */
 .pen { position: absolute; inset: 0; z-index: 45; background: #000; opacity: 0; transition: opacity .3s ease; }
 .pen.show { opacity: 1; }
@@ -168,3 +195,87 @@ html, body { width: 100%; height: 100%; background: #000; overflow: hidden; curs
 .fx.show { opacity: 1; }
 .fx video { width: 100%; height: 100%; object-fit: contain; display: block; }
 .hidden { display: none !important; }
+
+/* ==========================================================================
+   横長 1500×420（神戸ユニバーなど、約32:9のビジョン）用
+   scoreboard.html?screen=1500x420 のときだけ、<div id="board"> に wide が付いて有効になる。
+   上のルール（1920×1080）には手を入れず、ここで上書きする
+   ========================================================================== */
+.board.wide { width: 1500px; height: 420px; }
+
+/* チームカラー面とロゴの透かし */
+.board.wide .half { width: 560px; }
+.board.wide .wm { width: 420px; height: 420px; top: 0; }
+.board.wide .half.h .wm { left: -120px; }
+.board.wide .half.a .wm { right: -120px; }
+
+/* 大会名（上の帯） */
+.board.wide .tn { height: 44px; font-size: 26px; }
+
+/* チーム：ロゴ｜（名前／合計点）｜攻撃権マーク、その下にタイムアウト。左右は鏡写し */
+.board.wide .team { top: 52px; width: 560px; height: 308px; display: grid; grid-template-rows: 62px 1fr 40px; align-items: center; justify-items: center; }
+.board.wide .team.h { grid-template-columns: 160px minmax(0, 1fr) 56px; }
+.board.wide .team.a { grid-template-columns: 56px minmax(0, 1fr) 160px; }
+.board.wide .team .hd { display: contents; }
+.board.wide .team .hd > * + * { margin-left: 0; }
+.board.wide .tlogo { width: 140px; height: 140px; grid-row: 1 / 3; }
+.board.wide .team.h .tlogo { grid-column: 1; }
+.board.wide .team.a .tlogo { grid-column: 3; }
+.board.wide .team .name { grid-column: 2; grid-row: 1; width: max-content; font-size: 48px; transform-origin: center; }
+.board.wide .team .score { grid-column: 2; grid-row: 2; font-size: 200px; margin-top: 0; }
+.board.wide .team .poss { grid-row: 1 / 3; width: 52px; height: 32px; }
+.board.wide .team.h .poss { grid-column: 3; }
+.board.wide .team.a .poss { grid-column: 1; }
+.board.wide .poss::after { left: 16px; right: 16px; top: 14px; height: 4px; }
+.board.wide .team .to { grid-column: 1 / -1; grid-row: 3; flex-direction: row; margin-top: 0; }
+.board.wide .to .to-l { font-size: 22px; margin: 0 16px 0 0; }
+.board.wide .to-dots i { width: 22px; height: 22px; border-width: 4px; }
+.board.wide .to-dots i + i { margin-left: 12px; }
+
+/* 中央：Q別得点（OTの行が出ても420pxに収まる高さ） */
+.board.wide .center { top: 44px; bottom: 56px; left: 560px; width: 380px; padding: 0 16px; }
+.board.wide .qtable td { height: 50px; }
+.board.wide .qtable .ql { font-size: 30px; width: 90px; }
+.board.wide .qtable .qs { font-size: 42px; }
+.board.wide .qtable tr.total td { height: 58px; border-top-width: 3px; }
+.board.wide .qtable tr.total .ql { font-size: 24px; }
+.board.wide .qtable tr.total .qs { font-size: 50px; }
+
+/* 最下段：ダウン＆BALL ON */
+.board.wide .ddbar { height: 56px; border-top-width: 4px; }
+.board.wide .ddbar > * + * { margin-left: 36px; }
+.board.wide .ddbar .down { font-size: 40px; }
+.board.wide .ddbar .ball { font-size: 28px; }
+.board.wide .ddbar .ball b { font-size: 40px; margin-left: 12px; }
+.board.wide .ddbar .sep { width: 3px; height: 36px; }
+
+/* ---- 対戦バナー（横長） ---- */
+.board.wide .bn-root .bn-half { width: 780px; }
+.board.wide .bn-root .bn-half .wm { width: 420px; height: 420px; top: 0; }
+.board.wide .bn-root .bn-half.h .wm { left: -120px; }
+.board.wide .bn-root .bn-half.a .wm { right: -120px; }
+.board.wide .bn-root .bn-tn { height: 44px; font-size: 26px; }
+.board.wide .bn-root .bn-league { top: 44px; width: 300px; margin-left: -150px; height: 84px; }
+.board.wide .bn-root.no-tn .bn-league { top: 0; height: 96px; }
+.board.wide .bn-root .bn-league img { max-height: 62px; max-width: 230px; }
+.board.wide .bn-root.no-tn .bn-league img { max-height: 72px; }
+
+.board.wide .bn-root .bn-team { top: 58px; width: 600px; }
+.board.wide .bn-root .bn-team.h { left: 20px; }
+.board.wide .bn-root .bn-team.a { right: 20px; }
+.board.wide .bn-root .bn-team .logo { width: 170px; height: 170px; }
+.board.wide .bn-root .bn-team .univ { margin-top: 8px; font-size: 56px; }
+.board.wide .bn-root .bn-team .nick { margin-top: 6px; font-size: 30px; }
+.board.wide .bn-root .bn-team .nick::before, .board.wide .bn-root .bn-team .nick::after { width: 30px; height: 3px; margin: 0 14px 5px; }
+.board.wide .bn-root .bn-vs { top: 130px; font-size: 130px; }
+
+.board.wide .bn-root .bn-info { height: 72px; border-top-width: 4px; }
+.board.wide .bn-root .bn-info .cell { padding: 0 36px; }
+.board.wide .bn-root .bn-info .cell + .cell { border-left-width: 3px; }
+.board.wide .bn-root .bn-info .lbl { font-size: 18px; margin-bottom: 8px; }
+.board.wide .bn-root .bn-info .val { font-size: 36px; }
+.board.wide .bn-root .bn-info .val.num { font-size: 44px; }
+.board.wide .bn-root .bn-info #bn-cell-ko .lbl { margin: 0 14px 0 0; font-size: 22px; }
+.board.wide .bn-root .bn-info .val small { font-size: 24px; margin-left: 8px; }
+.board.wide .bn-root.no-footer .bn-team { top: 90px; }
+.board.wide .bn-root.no-footer .bn-vs { top: 170px; }

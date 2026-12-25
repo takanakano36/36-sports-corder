@@ -13,9 +13,46 @@ if (location.protocol === "file:") {
     location.replace("http://localhost:3006/");
 }
 
+// 表示画面の大きさ。ビジョンの大きさに合わせて、管理画面の上部の「画面の大きさ」で選ぶ（このPCのブラウザが覚える）
+//   1920x1080 … 標準　／　1500x420 … 横長（神戸ユニバーなど、約32:9）
+// 選んだ大きさは、プレビュー・OBS用のアドレス・「表示画面を開く」に反映される（HDMI出力は、専用のアイコンで選ぶ）
+const SCREENS = {
+    "1920x1080": { w: 1920, h: 1080, win: [1280, 720] },
+    "1500x420": { w: 1500, h: 420, win: [1200, 336] }
+};
+let SCREEN = "1920x1080";
+let screenLoadProblem = "";   // 保存した大きさを読めなかったときの知らせ（画面が出来てから、管理画面に表示する）
+try {
+    const saved = localStorage.getItem("sv-screen");
+    if (saved !== null && !SCREENS[saved]) screenLoadProblem = `保存されていた画面の大きさ（${saved}）は使えないため、標準(1920×1080)にしました。必要なら上部の「画面の大きさ」で選び直してください`;
+    if (SCREENS[saved]) SCREEN = saved;
+} catch (e) {
+    screenLoadProblem = `画面の大きさを読み込めなかったため、標準(1920×1080)にしました（${e.message}）。必要なら上部の「画面の大きさ」で選び直してください`;
+}
+// 標準は今まで通りのアドレス。横長のときだけ ?screen=… を付ける
+function screenParam() { return SCREEN === "1920x1080" ? "" : `screen=${SCREEN}`; }
 // OBSに入れる表示画面のアドレス
-// layer-width / layer-height は、OBSにドラッグ＆ドロップしたときにブラウザソースの大きさ(1920×1080)として使われる
-const OBS_URL = `${location.origin}/scoreboard.html?layer-width=1920&layer-height=1080`;
+// layer-width / layer-height は、OBSにドラッグ＆ドロップしたときにブラウザソースの大きさとして使われる
+function obsUrl(onlyBanner) {
+    const q = ["obs=1", onlyBanner ? "only=banner" : "", screenParam(), `layer-width=${SCREENS[SCREEN].w}`, `layer-height=${SCREENS[SCREEN].h}`].filter(Boolean).join("&");
+    return `${location.origin}/scoreboard.html?${q}`;
+}
+const obsSizeText = () => `幅${SCREENS[SCREEN].w}・高さ${SCREENS[SCREEN].h}`;
+// 選んだ大きさを画面に反映する（プレビューの縦横比・iframe、OBS用のボタンのアドレス、選択欄）
+function applyScreen() {
+    const sc = SCREENS[SCREEN];
+    document.querySelectorAll(".preview").forEach(box => { box.style.aspectRatio = `${sc.w} / ${sc.h}`; });
+    document.querySelectorAll(".preview iframe").forEach(f => {
+        const src = `scoreboard.html?preview=1${screenParam() ? "&" + screenParam() : ""}`;
+        if (f.getAttribute("src") !== src) f.setAttribute("src", src);
+    });
+    const d1 = document.getElementById("obs-drag");
+    if (d1) d1.href = obsUrl(false);
+    const d2 = document.getElementById("bn-obs-drag");
+    if (d2) d2.href = obsUrl(true);
+    const sel = document.getElementById("screen-size");
+    if (sel) sel.value = SCREEN;
+}
 
 const SIDES = ["home", "away"];
 const SIDE_LABEL = { home: "左チーム", away: "右チーム" };
@@ -231,6 +268,8 @@ function render() {
     renderBannerAdmin();
     // 反則（js/penalty_admin.js）
     renderPenaltyAdmin();
+    // 素材出し（js/media_admin.js）
+    renderMediaAdmin();
 }
 
 function renderCandidates(box, logo) {
@@ -257,6 +296,15 @@ function connect() {
         state = JSON.parse(ev.data);
         render();
     });
+    // 素材フォルダの中身が変わった（素材を足した・差し替えた）：一覧を読み直す
+    es.addEventListener("MEDIA_CHANGED", () => {
+        vidDurCache.clear();
+        loadMedia();
+        loadVideos().then(() => { if (state) render(); return loadEffectButtons(); }).catch(e => showError(`動画の一覧を読み直せませんでした：${e.message}`));
+    });   // 動画を差し替えたかもしれないので、調べた長さも捨てる
+    // 演出動画（TD・FG）が流れ始めた・止められた：残り時間の表示に使う
+    es.addEventListener("PLAY_EFFECT", ev => vidEffectStart(JSON.parse(ev.data)));
+    es.addEventListener("STOP_EFFECT", () => { vidEffect = null; updateRemain(); });
     // 表示画面からのお知らせ（演出動画が再生できなかった等）
     es.addEventListener("NOTICE", ev => showError(`表示画面：${JSON.parse(ev.data).message}`));
 }
@@ -346,23 +394,40 @@ function bindEvents() {
         if (c) patch({ [sideOf(holder)]: { color: c } });
     }));
 
+    // 表示画面の大きさの選択
+    applyScreen();
+    if (screenLoadProblem) showError(screenLoadProblem);
+    $("#screen-size").addEventListener("change", e => {
+        const v = e.target.value;
+        if (!SCREENS[v]) return showError(`画面の大きさが正しくありません（${v}）`);
+        SCREEN = v;
+        try {
+            localStorage.setItem("sv-screen", v);
+        } catch (err) {
+            showError(`画面の大きさを覚えられませんでした（このまま使えますが、開き直すと標準に戻ります）：${err.message}`);
+        }
+        applyScreen();
+        if (typeof markEffectWide === "function") markEffectWide();   // 演出動画のボタンの、横長版の有無の表示を見直す
+        showInfo(`表示画面の大きさを ${v.replace("x", "×")} にしました（プレビュー・OBS用のアドレス・「表示画面を開く」に反映）。HDMI出力は専用のアイコンで選びます。`);
+    });
+
     // OBSに入れる（ドラッグ＆ドロップ／アドレスのコピー）
     const drag = $("#obs-drag");
-    drag.href = OBS_URL;
+    drag.href = obsUrl(false);
     drag.addEventListener("click", e => {
         e.preventDefault();
         showInfo("このボタンを、クリックではなくOBSの画面へドラッグ＆ドロップしてください。");
     });
     drag.addEventListener("dragstart", e => {
-        e.dataTransfer.setData("text/uri-list", OBS_URL);
-        e.dataTransfer.setData("text/plain", OBS_URL);
+        e.dataTransfer.setData("text/uri-list", obsUrl(false));
+        e.dataTransfer.setData("text/plain", obsUrl(false));
     });
     $("#btn-copy-url").addEventListener("click", async () => {
         try {
-            await navigator.clipboard.writeText(OBS_URL);
-            showInfo("アドレスをコピーしました。OBSのブラウザソースのURL欄に貼り付けてください（幅1920・高さ1080）。");
+            await navigator.clipboard.writeText(obsUrl(false));
+            showInfo(`アドレスをコピーしました。OBSのブラウザソースのURL欄に貼り付けてください（${obsSizeText()}）。`);
         } catch (e) {
-            showError(`コピーできませんでした。次のアドレスを手で入力してください：${OBS_URL}`);
+            showError(`コピーできませんでした。次のアドレスを手で入力してください：${obsUrl(false)}`);
         }
     });
 
@@ -397,7 +462,8 @@ function bindEvents() {
 
     // 上部のボタン
     $("#btn-open-output").addEventListener("click", () => {
-        window.open("scoreboard.html", "stadiumvision_output", "width=1280,height=720");
+        const [ww, wh] = SCREENS[SCREEN].win;
+        window.open(`scoreboard.html${screenParam() ? "?" + screenParam() : ""}`, "stadiumvision_output", `width=${ww},height=${wh}`);
     });
     $("#btn-swap").addEventListener("click", () => {
         if (!state) return showError("まだサーバーから状態を受け取っていません。");
@@ -484,8 +550,11 @@ async function uploadLogo(inp, onPath = p => patch({ [sideOf(inp)]: { logo: p } 
 buildQEdit();
 bindEvents();
 bindPenaltyEvents();
+bindMediaEvents();
 // 音楽バー（js/music_admin.js）。曲の一覧が読めなくても得点板の操作はできるよう、別に始める
 initMusic();
+// 素材出しの一覧。読めなくても得点板の操作はできるよう、別に始める（読めないときは、素材出しのタブに理由を出す）
+loadMedia();
 Promise.all([loadLogos(), loadVideos(), loadPenalties()])
     .then(connect)
     .catch(e => showError(`${e.message}。デスクトップの「得点板 管理画面」でサーバーを起動してから開いてください。`));

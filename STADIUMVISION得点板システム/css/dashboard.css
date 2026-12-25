@@ -70,6 +70,8 @@ button, input, select { font: inherit; color: inherit; }
 /* OBSに入れるためのボタン */
 .obs-box { display: flex; align-items: center; gap: 6px; padding: 3px 3px 3px 10px; border: 1px dashed #4b5568; border-radius: 10px; margin-right: 8px; }
 .obs-label { font-size: 12px; font-weight: 700; color: var(--sub); }
+.screen-box { display: flex; align-items: center; gap: 6px; margin-right: 8px; }
+.screen-box select { background: #1b2230; color: var(--text); border: 1px solid #4b5568; border-radius: 8px; padding: 6px 8px; font: inherit; font-size: 13px; }
 .obs-drag { cursor: grab; text-decoration: none; color: var(--text); background: #1e3a5f; border-color: #2f5b8f; }
 .obs-drag:active { cursor: grabbing; }
 
@@ -205,3 +207,117 @@ button, input, select { font: inherit; color: inherit; }
 .pen-btns button .no { flex: none; font-family: 'Oswald', sans-serif; font-size: 12px; opacity: .6; }
 .pen-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
 .ow { font-family: 'Oswald', sans-serif; font-size: 18px; color: var(--text); min-width: 24px; text-align: center; }
+
+/* 演出動画のポン出し（対戦バナーのタブ） */
+.fx-btns { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
+.fx-btns:empty { display: none; }
+.fx-td { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 48px; text-align: left; background: #232937; border: 1px solid var(--line); border-left: 4px solid #38bdf8; font-weight: 800; font-size: 14px; }
+.fx-td small { font-weight: 600; font-size: 11px; color: var(--sub); }
+.fx-td.haswide { border-left-color: #4ade80; }
+.fx-td.nowide { opacity: .5; border-left-color: #f59e0b; }
+.fx-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0; }
+.fx-fg { min-width: 90px; min-height: 44px; font-weight: 800; border-left: 4px solid #facc15; }
+.fx-others-title { font-size: 12px; color: var(--sub); margin: 10px 0 6px; }
+
+/* ==========================================================================
+   素材出し（選手紹介スライド・次戦告知・VTR・ロゴ動画・ライブ）
+   PREVIEW＝緑の枠、ビジョンに出ているもの（ON AIR）＝赤の枠。TAKEだけが、ビジョンに出す
+   ========================================================================== */
+.layout-media { display: grid; grid-template-columns: minmax(420px, 1fr) minmax(560px, 1.4fr); gap: 14px; padding: 14px; align-items: start; }
+@media (max-width: 1200px) { .layout-media { grid-template-columns: 1fr; } }
+.onair { font-size: 12px; font-weight: 900; padding: 4px 12px; border-radius: 999px; background: var(--danger); color: #fff; max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; animation: onairPulse 1.6s ease-in-out infinite; }
+@keyframes onairPulse { 50% { opacity: .72; } }
+.md-pv { position: relative; width: 100%; aspect-ratio: 16 / 9; background: #000; border: 3px solid var(--ok); border-radius: 6px; overflow: hidden; }
+.md-pv img, .md-pv video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.md-pv-empty, .md-pv-live { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; color: var(--sub); font-weight: 700; }
+.md-pv-live { background: #101820; color: #8aa; font-size: 28px; letter-spacing: .1em; }
+.md-pv-live small { font-size: 12px; letter-spacing: 0; margin-top: 4px; }
+.md-pv-name { margin-top: 8px; min-height: 22px; font-weight: 900; font-size: 16px; color: #b7f7c8; }
+.md-pv-name.warn { color: #fca5a5; }
+.md-actions { display: flex; gap: 8px; margin-top: 10px; }
+.md-actions .btn.big { min-height: 58px; }
+.md-actions .btn.take { flex: 2; background: #b91c1c; border-color: #ef4444; color: #fff; font-size: 18px; font-weight: 900; }
+.md-actions .btn.take:not(:disabled):hover { background: #dc2626; }
+.btn:disabled { opacity: .4; cursor: not-allowed; }
+.md-opts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; margin-top: 10px; }
+.md-pos { font-family: 'Oswald', sans-serif; font-size: 16px; color: var(--sub); min-width: 56px; }
+.md-onair-row { display: flex; align-items: center; gap: 10px; margin-top: 10px; padding: 8px 10px; border-radius: 8px; background: #0b0e14; border: 1px solid var(--line); }
+.md-onair { flex: 1; min-width: 0; font-weight: 700; color: var(--sub); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.md-onair-row:has(.md-onair.on) { border-color: var(--danger); background: #2a1212; }
+.md-onair.on { color: #fff; }
+.md-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.md-problems { margin: 8px 0; padding: 8px 12px; border-radius: 8px; background: #3a1414; border: 1px solid #7f1d1d; color: #fecaca; font-weight: 700; font-size: 13px; }
+.md-cats, .md-groups { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.md-cats button, .md-groups button { display: inline-flex; align-items: center; gap: 6px; background: #232937; border: 1px solid var(--line); border-radius: 8px; padding: 9px 14px; font-weight: 900; cursor: pointer; }
+.md-groups button { padding: 6px 12px; font-size: 13px; }
+.md-cats button:hover, .md-groups button:hover { background: #2c3445; }
+.md-cats button.on, .md-groups button.on { background: var(--accent); border-color: var(--accent); color: #111; }
+.md-cats button.pg::after { content: "● ON AIR"; font-size: 10px; color: #fff; background: var(--danger); border-radius: 4px; padding: 1px 5px; }
+.md-cats small, .md-groups small { font-family: 'Oswald', sans-serif; font-size: 12px; opacity: .65; }
+.md-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; margin-top: 10px; }
+.md-card { position: relative; display: flex; flex-direction: column; gap: 4px; text-align: left; padding: 5px; border: 3px solid var(--line); border-radius: 8px; background: #11151d; cursor: pointer; }
+.md-card:hover { background: #1b2130; }
+.md-thumb { position: relative; display: block; width: 100%; aspect-ratio: 1500 / 420; background: #000; border-radius: 4px; overflow: hidden; }
+.md-thumb img, .md-thumb video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.md-vid { position: absolute; right: 4px; bottom: 4px; font-style: normal; font-size: 10px; font-weight: 900; background: rgba(0,0,0,.7); border-radius: 3px; padding: 1px 5px; }
+.md-live-ph { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: #101820; color: #8aa; font-weight: 900; letter-spacing: .15em; }
+.md-cap { display: flex; align-items: baseline; gap: 6px; min-height: 20px; }
+.md-cap .no { font-family: 'Oswald', sans-serif; font-size: 13px; opacity: .6; }
+.md-name { font-weight: 700; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.md-pv-tag, .md-pg-tag { display: none; position: absolute; top: 8px; font-style: normal; font-size: 10px; font-weight: 900; padding: 1px 6px; border-radius: 4px; color: #fff; }
+.md-pv-tag { left: 8px; background: var(--ok); }
+.md-pg-tag { right: 8px; background: var(--danger); }
+.md-card.pv { border-color: var(--ok); }
+.md-card.pv .md-pv-tag { display: block; }
+.md-card.pg { border-color: var(--danger); }
+.md-card.pg .md-pg-tag { display: block; }
+.md-card.pv.pg { border-color: var(--ok); box-shadow: 0 0 0 2px var(--danger); }
+
+/* 素材出しを、1画面に収める：上にPREVIEW（左）とPROGRAM（右）、下に一覧（一覧の中だけスクロール） */
+.layout-media { display: flex; flex-direction: column; gap: 10px; padding: 10px 14px; align-items: stretch; }
+.md-top { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: start; }
+@media (max-width: 900px) { .md-top { grid-template-columns: 1fr; } }
+.layout-media .panel { margin: 0; padding: 10px 12px; }
+.layout-media .panel h2 { margin-bottom: 6px; }
+.layout-media .panel h2 small { font-size: 11px; }
+.md-pv-name { margin-top: 4px; min-height: 20px; font-size: 14px; }
+.md-actions { margin-top: 6px; }
+.md-actions .btn.big { min-height: 50px; }
+.md-opts { margin-top: 6px; gap: 4px 12px; flex-wrap: nowrap; }
+.md-opts .toggle { font-size: 12px; white-space: nowrap; }
+.md-onair-row { margin-top: 6px; flex-wrap: wrap; }
+.md-list-panel .md-list { max-height: calc(100vh - 730px); min-height: 100px; overflow-y: auto; padding-right: 4px; }
+
+/* ライブのカメラの選択 */
+.md-cams { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 8px 0; padding: 8px 10px; border-radius: 8px; background: #0b0e14; border: 1px solid var(--line); }
+.md-cams label { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; font-size: 13px; }
+.md-cams select { max-width: 260px; background: #11151d; border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; }
+.md-cams .hint { flex-basis: 100%; color: var(--sub); font-size: 11px; }
+
+/* 素材の読み込み（ファイル・フォルダ） */
+.md-head { flex-wrap: wrap; gap: 6px 8px; }
+.md-load-status { flex-basis: 100%; font-size: 12px; color: var(--sub); }
+.md-load-status:empty { display: none; }
+
+/* 流れている動画の残り時間 */
+.md-remain { margin-top: 6px; padding: 6px 10px 8px; border-radius: 8px; background: #0b0e14; border: 1px solid var(--line); }
+.md-remain.idle { visibility: hidden; }
+.md-remain-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.md-remain-head span { min-width: 0; color: var(--sub); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.md-remain-time { flex: none; font-size: 26px; font-weight: 900; line-height: 1.2; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.md-remain-bar { height: 6px; margin-top: 4px; border-radius: 3px; background: #1a2030; overflow: hidden; }
+.md-remain-bar i { display: block; width: 0; height: 100%; background: #ffc400; }
+.md-remain.urgent { border-color: var(--danger); background: #2a1212; }
+.md-remain.urgent .md-remain-time { color: #ff6b6b; }
+.md-remain.urgent .md-remain-bar i { background: #ff4d4d; }
+.vid-remain { font-size: 13px; font-weight: 900; padding: 4px 12px; border-radius: 999px; background: #11151d; border: 1px solid #ffc400; color: #ffc400; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.vid-remain.urgent { border-color: var(--danger); color: #ff6b6b; }
+
+/* 素材の追加・削除（タブごと） */
+.md-add { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 6px 0; padding: 6px 10px; border-radius: 8px; background: #0b0e14; border: 1px solid var(--line); }
+.md-add-label { font-size: 12px; font-weight: 700; color: var(--sub); margin-right: 4px; }
+.md-add .btn.danger { margin-left: auto; }
+.md-del { position: absolute; right: 8px; bottom: 30px; width: 26px; height: 26px; display: none; align-items: center; justify-content: center; border-radius: 6px; background: rgba(0,0,0,.75); color: #fff; font-size: 15px; font-weight: 900; line-height: 1; border: 1px solid #ffffff55; }
+.md-del:hover { background: var(--danger); }
+.md-card:hover .md-del, .md-card:focus-within .md-del { display: flex; }
+@media (hover: none) { .md-del { display: flex; } }

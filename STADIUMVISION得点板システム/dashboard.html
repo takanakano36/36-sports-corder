@@ -11,12 +11,22 @@
 <header class="topbar">
     <h1>スタジアムビジョン得点板 <small>管理画面</small></h1>
     <span class="conn" id="conn">接続中…</span>
+    <span class="onair hidden" id="media-onair" title="素材出しで、いまビジョンに出している素材"></span>
+    <span class="vid-remain hidden" id="vid-remain" title="いまビジョンで流れている動画（素材・演出動画）の残り時間"></span>
     <nav class="tabs" id="tabs">
         <button type="button" data-tab="score">得点板</button>
         <button type="button" data-tab="banner">対戦バナー</button>
+        <button type="button" data-tab="media">素材出し</button>
     </nav>
     <div class="top-actions">
         <button type="button" id="btn-banner-toggle" class="btn banner-toggle">対戦バナーを出す</button>
+        <label class="screen-box" title="ビジョンの大きさに合わせて選びます。プレビュー・OBS用のアドレス・「表示画面を開く」に反映されます（HDMI出力は専用のアイコンで選びます）">
+            <span class="obs-label">画面の大きさ</span>
+            <select id="screen-size">
+                <option value="1920x1080">1920×1080（標準）</option>
+                <option value="1500x420">1500×420（横長・神戸ユニバー）</option>
+            </select>
+        </label>
         <div class="obs-box" title="OBSに得点板を入れるときに使います（最初の1回だけ）">
             <span class="obs-label">OBSに入れる</span>
             <a id="obs-drag" class="btn obs-drag" draggable="true">⠿ OBSへドラッグ</a>
@@ -69,7 +79,7 @@
     <section class="col">
         <div class="panel">
             <h2>いま出ている画面</h2>
-            <div class="preview"><iframe src="scoreboard.html?preview=1" title="表示画面のプレビュー" tabindex="-1"></iframe></div>
+            <div class="preview"><iframe id="preview-frame" src="scoreboard.html?preview=1" title="表示画面のプレビュー" tabindex="-1"></iframe></div>
         </div>
 
         <div class="panel">
@@ -311,7 +321,7 @@
     <section class="col">
         <div class="panel">
             <h2>いま出ている画面</h2>
-            <div class="preview"><iframe src="scoreboard.html?preview=1" title="表示画面のプレビュー" tabindex="-1"></iframe></div>
+            <div class="preview"><!-- 表示画面のプレビューは1つだけ。開いているタブに、js/banner_admin.js が移す（常時接続を増やさないため） --></div>
             <div class="bn-actions">
                 <button type="button" id="bn-show" class="btn big go">▶ バナーを出す（①から）</button>
                 <button type="button" id="bn-hide" class="btn big">得点板に戻る</button>
@@ -322,7 +332,20 @@
                 <a id="bn-obs-drag" class="btn obs-drag" draggable="true">⠿ OBSへドラッグ</a>
                 <button type="button" id="bn-copy-url" class="btn">アドレスをコピー</button>
             </div>
-            <p class="note">バナー専用は、「バナーを出す」を押さなくても常に ①②… と切り替えて表示します（演出動画は流れません）。上部の「OBSに入れる」は、得点板とバナーをボタンで切り替えるソースです。</p>
+            <p class="note">バナー専用は、「バナーを出す」を押さなくても常に ①②… と切り替えて表示します（演出動画は、下の「演出動画」から流せます）。上部の「OBSに入れる」は、得点板とバナーをボタンで切り替えるソースです。</p>
+        </div>
+
+        <div class="panel fx-panel">
+            <h2>演出動画 <small>押すとすぐ、ビジョンに全画面で流れます（バナーを出している最中でも流せます）</small></h2>
+            <div class="fx-btns" id="fx-td-btns"></div>
+            <div class="fx-row">
+                <button type="button" class="btn fx-fg" id="fx-play-fg">FG</button>
+                <button type="button" class="btn danger" id="fx-stop">■ 止める</button>
+                <button type="button" class="btn small" id="fx-reload">一覧を読み直す</button>
+            </div>
+            <div class="fx-others-title hidden" id="fx-others-title">その他の動画</div>
+            <div class="fx-btns" id="fx-other-btns"></div>
+            <p class="note" id="fx-note">TDはチームごとのボタンです（得点板のチーム設定とは関係なく流れます）。横長（1500×420）を選んでいるときは、横長版のない動画のボタンが薄く表示されます（その動画は16:9のまま中央に流れます）。</p>
         </div>
 
         <div class="panel">
@@ -354,7 +377,81 @@
     </section>
 </main>
 
+<!-- ===================== 素材出し ===================== -->
+<main class="layout-media hidden" id="view-media">
+    <!-- 上：PREVIEW（左）と PROGRAM＝いまビジョンに出ているもの（右）を横に並べる。スクロールしなくても両方見える -->
+    <div class="md-top">
+        <div class="panel md-panel" id="md-admin">
+            <h2>PREVIEW <small>選ぶとここに入ります（ビジョンには出ません）。TAKEで出します　［Space／Enter＝TAKE、← →＝前・次］</small></h2>
+            <div class="md-pv" id="md-pv" data-ref="">
+                <img id="md-pv-img" class="hidden" alt="">
+                <video id="md-pv-video" class="hidden" muted loop playsinline controls preload="metadata"></video>
+                <div id="md-pv-live" class="md-pv-live hidden">LIVE<br><small>OBSの映像が、中央の16:9に出ます</small></div>
+                <div id="md-pv-empty" class="md-pv-empty">PREVIEWは空です</div>
+            </div>
+            <div class="md-pv-name" id="md-pv-name"></div>
+            <div class="md-actions">
+                <button type="button" class="btn big" id="md-prev">◀ 前へ</button>
+                <button type="button" class="btn big take" id="md-take" title="PREVIEWの素材をビジョンに出します">TAKE</button>
+                <button type="button" class="btn big" id="md-next">次へ ▶</button>
+            </div>
+            <div class="md-opts">
+                <span class="md-pos" id="md-pos"></span>
+                <label class="toggle"><input type="checkbox" id="md-autonext"> TAKE後、次を自動でPREVIEWへ</label>
+                <label class="toggle"><input type="checkbox" id="md-loop"> 動画をくり返す</label>
+                <label class="toggle"><input type="checkbox" id="md-dynamic"> 勢いのある切り替え</label>
+            </div>
+        </div>
+
+        <div class="panel md-panel">
+            <h2>PROGRAM <small>いまビジョンに出ているもの</small></h2>
+            <div class="preview"></div>
+            <!-- 流れている動画の残り時間（素材の動画・TD/FGの演出動画）。動画が流れていないときは、場所だけ空けておく（画面が動かないように） -->
+            <div class="md-remain idle" id="md-remain">
+                <div class="md-remain-head"><span id="md-remain-name"></span><b class="md-remain-time" id="md-remain-time"></b></div>
+                <div class="md-remain-bar"><i id="md-remain-fill"></i></div>
+            </div>
+            <div class="md-onair-row">
+                <span class="md-onair" id="md-onair">何も重ねていません</span>
+                <button type="button" class="btn danger" id="md-clear">■ 素材を下げる</button>
+                <button type="button" class="btn danger" id="md-all" title="対戦バナー・素材・反則・演出動画を全部下げて、得点板に戻します">■ 全部下げる（得点板へ）</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 下：素材の一覧（長いときは、この中だけがスクロールする） -->
+    <div class="panel md-panel md-list-panel">
+        <div class="md-head">
+            <h2>素材の一覧</h2>
+            <button type="button" class="btn small" id="md-reload" title="素材を足したり差し替えたりしたときに押します（5秒ほどで自動でも更新されます）">⟳ 読み直す</button>
+            <input type="file" id="md-file-input" class="hidden" multiple accept="video/mp4,video/webm,video/x-m4v,.mp4,.webm,.m4v,.png,.jpg,.jpeg,.webp">
+            <input type="file" id="md-folder-input" class="hidden" webkitdirectory multiple>
+            <span class="md-load-status" id="md-load-status" role="status"></span>
+        </div>
+        <div class="md-problems hidden" id="md-problems"></div>
+        <div class="md-cats" id="md-cats"></div>
+        <div class="md-groups hidden" id="md-groups"></div>
+        <!-- 追加・削除：いま開いているタブ（種類）に、このPCのファイル・フォルダを追加できる。要らない素材は削除（完全には消えず、data\media_deleted に移る） -->
+        <div class="md-add" id="md-add">
+            <span class="md-add-label" id="md-add-label"></span>
+            <button type="button" class="btn small" id="md-load-files" title="動画・画像のファイルを選んで、いま開いているタブ（グループ）に追加します">＋ ファイルを追加</button>
+            <button type="button" class="btn small" id="md-load-folder" title="フォルダを選んで、中の動画・画像を、いま開いているタブに新しいグループとして追加します（フォルダ名が、グループの名前になります）">＋ フォルダを追加（新しいグループ）</button>
+            <button type="button" class="btn small danger" id="md-del-group" title="いま開いているグループを、まるごと削除します（完全には消えず、data\media_deleted に移ります）">🗑 このグループを削除</button>
+        </div>
+        <!-- ライブ：外付けカメラ・キャプチャーボードを、カメラ1・カメラ2に割り当てる（「ライブ」の種類を開いているときだけ出る） -->
+        <div class="md-cams hidden" id="md-cams">
+            <label>カメラ1 <select id="md-cam1" data-cam="cam1"></select></label>
+            <label>カメラ2 <select id="md-cam2" data-cam="cam2"></select></label>
+            <button type="button" class="btn small" id="md-cam-list" title="このPCにつながっているカメラを調べます（カメラの使用の許可を聞かれます）">カメラの一覧を出す</button>
+            <small class="hint">OBSに入れた画面（アドレスに obs=1）では、カメラは開かず、透明な穴になります。HDMI出力・「表示画面を開く」の画面では、カメラを直接開いて出します（キャプチャーボードは、同時に2つのソフトでは開けません）</small>
+        </div>
+        <div class="md-list" id="md-list"></div>
+    </div>
+</main>
+
 <script src="js/penalty_admin.js"></script>
+<script src="js/media_loops.js"></script>
+<script src="js/media_admin.js"></script>
 <script src="js/music_admin.js"></script>
 <script src="js/dashboard.js"></script>
 <script src="js/banner_admin.js"></script>

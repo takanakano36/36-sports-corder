@@ -1,6 +1,6 @@
 ﻿# ==========================================================================
 # スタジアムビジョン得点板 - デスクトップにショートカットを作る
-#   このPCのデスクトップに「得点板 管理画面」「得点板 HDMI出力」を作る
+#   このPCのデスクトップに「得点板 管理画面」「得点板 HDMI出力」「得点板 HDMI出力（横長）」を作る
 #   （別のPCで使うときも、このフォルダをコピーしてから1回実行すればよい）
 # ==========================================================================
 $ErrorActionPreference = 'Stop'
@@ -10,7 +10,8 @@ $shell = New-Object -ComObject WScript.Shell
 
 $items = @(
     @{ Name = '得点板 管理画面'; Target = 'サーバー起動.bat'; Icon = "$env:SystemRoot\System32\shell32.dll,21"; Desc = '得点板のサーバーを起動して、管理画面を開きます' },
-    @{ Name = '得点板 HDMI出力'; Target = 'HDMI出力.bat';     Icon = "$env:SystemRoot\System32\imageres.dll,190"; Desc = 'HDMIでつないだ画面に、得点板を全画面で表示します' }
+    @{ Name = '得点板 HDMI出力'; Target = 'HDMI出力.bat';     Icon = "$env:SystemRoot\System32\imageres.dll,190"; Desc = 'HDMIでつないだ画面に、得点板を全画面で表示します' },
+    @{ Name = '得点板 HDMI出力（横長）'; Target = 'HDMI出力（横長1500x420）.bat'; Icon = "$env:SystemRoot\System32\imageres.dll,190"; Desc = '横長（1500x420）のビジョン用に、得点板を全画面で表示します' }
 )
 
 Write-Host "デスクトップ：$desktop"

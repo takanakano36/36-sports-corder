@@ -199,33 +199,39 @@ function bindBannerEvents() {
         $$("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
         $("#view-score").classList.toggle("hidden", tab !== "score");
         $("#view-banner").classList.toggle("hidden", tab !== "banner");
+        $("#view-media").classList.toggle("hidden", tab !== "media");
         // 反則の欄は1つだけ。開いているタブの左の列の一番下へ移す（どちらのタブからでも反則を出せる）
-        $(`#view-${tab} .col`).appendChild($(".pen-panel"));
+        // 表示画面のプレビューは1つだけ作り、開いているタブの枠に移す。
+        // （タブごとに作ると、サーバーとの常時接続が増えて、ブラウザの同時接続の上限（6本）に達し、ほかの操作が止まるため）
+        const frame = $("#preview-frame"), box = $(`#view-${tab} .preview`);
+        if (frame && box && frame.parentElement !== box) box.appendChild(frame);
+        // 素材出しのタブには、反則の欄は出さない（素材出しの一覧の「反則」から出せるため）
+        if (tab !== "media") $(`#view-${tab} .col`).appendChild($(".pen-panel"));
         try { localStorage.setItem("sv-tab", tab); } catch (e) { /* 保存できなくても表示には影響しない */ }
     };
     $$("#tabs button").forEach(b => b.addEventListener("click", () => showTab(b.dataset.tab)));
     let saved = "score";
     try { saved = localStorage.getItem("sv-tab") || "score"; } catch (e) { saved = "score"; }
-    showTab(saved === "banner" ? "banner" : "score");
+    showTab(["banner", "media"].includes(saved) ? saved : "score");
 
     // OBSに対戦バナー専用を入れる（ドラッグ＆ドロップ／アドレスのコピー）
-    const bnObsUrl = `${location.origin}/scoreboard.html?only=banner&layer-width=1920&layer-height=1080`;
+    const bnObsUrl = () => obsUrl(true);   // 表示画面の大きさ（管理画面の上部で選ぶ）に合わせたアドレス
     const drag = $("#bn-obs-drag");
-    drag.href = bnObsUrl;
+    drag.href = bnObsUrl();
     drag.addEventListener("click", e => {
         e.preventDefault();
         showInfo("このボタンを、クリックではなくOBSの画面へドラッグ＆ドロップしてください。");
     });
     drag.addEventListener("dragstart", e => {
-        e.dataTransfer.setData("text/uri-list", bnObsUrl);
-        e.dataTransfer.setData("text/plain", bnObsUrl);
+        e.dataTransfer.setData("text/uri-list", bnObsUrl());
+        e.dataTransfer.setData("text/plain", bnObsUrl());
     });
     $("#bn-copy-url").addEventListener("click", async () => {
         try {
-            await navigator.clipboard.writeText(bnObsUrl);
-            showInfo("バナー専用のアドレスをコピーしました。OBSのブラウザソースのURL欄に貼り付けてください（幅1920・高さ1080）。");
+            await navigator.clipboard.writeText(bnObsUrl());
+            showInfo(`バナー専用のアドレスをコピーしました。OBSのブラウザソースのURL欄に貼り付けてください（${obsSizeText()}）。`);
         } catch (e) {
-            showError(`コピーできませんでした。次のアドレスを手で入力してください：${bnObsUrl}`);
+            showError(`コピーできませんでした。次のアドレスを手で入力してください：${bnObsUrl()}`);
         }
     });
 
@@ -313,4 +319,86 @@ function bindBannerEvents() {
     });
 }
 
+// --------------------------------------------------------------------------
+// 演出動画のポン出し（対戦バナーのタブから、TD・FGの動画を、押してすぐ流す）
+// 会場の得点盤を使い、こちらはバナーだけを出す会場（神戸ユニバーなど）で使う。得点板のチーム設定とは関係なく流れる
+// --------------------------------------------------------------------------
+const TD_LABELS = { bigbears: "BIG BEARS", redgang: "RED GANG", wildrover: "WILD ROVER", kindaibigblue: "KINDAI BIG BLUE" };
+
+function effectButton(file, label, tag) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "btn fx-td";
+    b.dataset.video = file;
+    b.dataset.name = file.replace(/^videos\//, "");
+    b.append(document.createTextNode(label));
+    const small = document.createElement("small");
+    small.textContent = tag;
+    b.append(small);
+    return b;
+}
+
+// 横長（1500×420）を選んでいるとき、横長版（videos/wide/）がない動画のボタンを薄くする
+async function markEffectWide() {
+    const wide = SCREEN !== "1920x1080";
+    for (const b of document.querySelectorAll("#view-banner .fx-td")) {
+        b.classList.remove("nowide", "haswide");
+        b.title = "";
+        if (!wide) continue;
+        try {
+            const r = await fetch(`videos/wide/${encodeURIComponent(b.dataset.name)}`, { headers: { Range: "bytes=0-0" } });
+            if (r.ok) { b.classList.add("haswide"); b.title = "横長版あり"; }
+            else if (r.status === 404) { b.classList.add("nowide"); b.title = "横長版がありません（16:9の動画が中央に流れます）"; }
+            else { b.classList.add("nowide"); b.title = `横長版を確認できませんでした（HTTP ${r.status}）`; }
+        } catch (e) {
+            b.classList.add("nowide");
+            b.title = `横長版を確認できませんでした（${e.message}）`;
+        }
+    }
+}
+
+async function loadEffectButtons() {
+    const td = $("#fx-td-btns"), other = $("#fx-other-btns");
+    let files;
+    try {
+        const r = await fetch("/api/videos");
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        files = await r.json();
+    } catch (e) {
+        td.textContent = "";
+        other.textContent = "";
+        showError(`演出動画の一覧を読み込めませんでした：${e.message}`);
+        return;
+    }
+    td.textContent = "";
+    other.textContent = "";
+    let others = 0;
+    for (const f of files) {
+        const m = /^videos\/(?:touchdown_|TD[ _])(.+)\.[^.]+$/i.exec(f);
+        if (m) {
+            td.append(effectButton(f, TD_LABELS[m[1].toLowerCase()] || m[1].replace(/_/g, " ").toUpperCase(), "TD"));
+        } else {
+            other.append(effectButton(f, f.replace(/^videos\//, "").replace(/\.[^.]+$/, ""), "動画"));
+            others++;
+        }
+    }
+    $("#fx-others-title").classList.toggle("hidden", others === 0);
+    if (files.length === 0) showError("videos フォルダに演出動画がありません");
+    await markEffectWide();
+}
+
+function bindEffectPanel() {
+    const click = e => {
+        const b = e.target.closest("[data-video]");
+        if (b) control("playVideo", { val: b.dataset.video });
+    };
+    $("#fx-td-btns").addEventListener("click", click);
+    $("#fx-other-btns").addEventListener("click", click);
+    $("#fx-play-fg").addEventListener("click", () => control("playFG"));
+    $("#fx-stop").addEventListener("click", () => control("stopEffect"));
+    $("#fx-reload").addEventListener("click", () => loadEffectButtons());
+    loadEffectButtons();
+}
+
 bindBannerEvents();
+bindEffectPanel();

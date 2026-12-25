@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="UTF-8">
+<link rel="stylesheet" href="../../../css/fonts.css">
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 1500px; height: 420px; overflow: hidden; background: #050a18; font-family: 'Noto Sans JP', sans-serif; color: #fff; }
+body { position: relative;
+  background:
+    radial-gradient(ellipse 300px 360px at 150px 210px, #123068 0%, rgba(18,48,104,0) 100%),
+    repeating-linear-gradient(90deg, rgba(255,255,255,.035) 0 1px, transparent 1px 120px),
+    linear-gradient(180deg, #08112a 0%, #050a18 100%); }
+.ref { position: absolute; left: 14px; top: 12px; width: 280px; height: 396px;
+  -webkit-mask-image: radial-gradient(ellipse 50% 52% at 50% 50%, #000 62%, transparent 100%); }
+.ref img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.card { position: absolute; left: 310px; top: 22px; width: 1170px; height: 376px; border-radius: 18px;
+  background: linear-gradient(180deg, #0b1330, #070d22); border: 2px solid #26324f; overflow: hidden; padding: 20px 36px 20px 44px; }
+.card::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 14px; background: var(--accent); }
+.badge { display: inline-block; background: #ffd21f; color: #1a1400; font-family: 'Oswald', sans-serif; font-weight: 700; letter-spacing: .18em; font-size: 22px; padding: 4px 16px; border-radius: 6px; vertical-align: middle; }
+.en { display: inline-block; margin-left: 20px; vertical-align: middle; font-family: 'Oswald', sans-serif; font-weight: 600; font-size: 28px; letter-spacing: .14em; color: #2fb5ff; white-space: nowrap; }
+.jp { margin-top: 6px; font-weight: 900; line-height: 1.12; white-space: nowrap; font-size: 92px; text-shadow: 0 4px 14px rgba(0,0,0,.5); display: inline-block; transform-origin: left center; }
+.desc { margin-top: 8px; background: #050914; border: 1px solid #1c2640; border-radius: 10px; padding: 10px 22px; font-size: 27px; font-weight: 700; line-height: 1.35; }
+.pen { position: absolute; left: 44px; right: 36px; bottom: 20px; height: 84px; border-radius: 10px; display: flex; align-items: center; padding: 0 22px;
+  background: linear-gradient(90deg, var(--penbg), rgba(5,9,20,.9)); border: 2px solid var(--accent); }
+.pen .tag { background: var(--accent); font-weight: 900; font-size: 24px; padding: 6px 14px; border-radius: 6px; letter-spacing: .18em; margin-right: 26px; white-space: nowrap; }
+.pen .items { display: flex; align-items: center; font-weight: 900; font-size: 54px; white-space: nowrap; line-height: 1; }
+.pen .items span + span { margin-left: 40px; }
+.pen .items.multi { font-size: 46px; }
+.pen .items.multi span::before { content: "●"; color: #ffd21f; font-size: 26px; margin-right: 14px; vertical-align: middle; }
+body.minor { --accent: #f59e0b; --penbg: rgba(245,158,11,.20); }
+body.major { --accent: #ef4444; --penbg: rgba(239,68,68,.22); }
+</style></head>
+<body class="__LEVEL__">
+<div class="ref"><img src="__REF__" alt=""></div>
+<div class="card">
+  <div><span class="badge">⚑ PENALTY</span><span class="en">__EN__</span></div>
+  <div class="jp" id="jp">__JP__</div>
+  <div class="desc">__DESC__</div>
+  <div class="pen"><span class="tag">罰 則</span><div class="items __MULTI__" id="items">__ITEMS__</div></div>
+</div>
+<script>
+// 長い反則名は、文字の高さはそのままで横幅だけ縮める（枠からはみ出さないように）
+document.fonts.ready.then(() => {
+  const jp = document.getElementById("jp");
+  const maxW = 1090;
+  if (jp.offsetWidth > maxW) jp.style.transform = "scaleX(" + (maxW / jp.offsetWidth) + ")";
+  // 罰則の文字が枠に収まらないときは、収まるまで文字を小さくする
+  const items = document.getElementById("items");
+  const room = items.parentElement.clientWidth - items.parentElement.querySelector(".tag").offsetWidth - 26 - 44 - 8;
+  let fs = parseFloat(getComputedStyle(items).fontSize);
+  while (items.scrollWidth > room && fs > 28) { fs -= 1; items.style.fontSize = fs + "px"; }
+  if (items.scrollWidth > room) document.body.setAttribute("data-overflow", "pen");
+  if (jp.offsetWidth > maxW + 1 && !jp.style.transform) document.body.setAttribute("data-overflow", "jp");
+  document.title = "ready";
+});
+</script>
+</body></html>

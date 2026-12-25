@@ -4,13 +4,19 @@
 #   2. HDMIでつないだ画面（主画面以外）を探す
 #   3. Microsoft Edge で表示画面を、その画面に全画面で開く
 #   -DryRun を付けると、実際には開かずに「どの画面に出すか」だけを表示する（確認用）
+#   -Screen 1500x420 を付けると、横長（神戸ユニバーなど約32:9）用の配置で表示する（付けなければ今まで通り 1920x1080）
 # ==========================================================================
-param([switch]$DryRun)
+param(
+    [switch]$DryRun,
+    [ValidateSet('1920x1080', '1500x420')][string]$Screen = '1920x1080'
+)
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $base = 'http://localhost:3006'
 $outputUrl = "$base/scoreboard.html"
+if ($Screen -ne '1920x1080') { $outputUrl = "${outputUrl}?screen=$Screen" }
+$wantW, $wantH = $Screen -split 'x' | ForEach-Object { [int]$_ }
 # 普段使いのEdgeと混ざらないよう、得点板専用の設定フォルダで開く
 $profileDir = Join-Path $env:LOCALAPPDATA 'StadiumVisionScoreboard\EdgeKiosk'
 
@@ -31,7 +37,7 @@ function Test-Server {
 }
 
 Write-Host '======================================================'
-Write-Host ' スタジアムビジョン得点板  HDMI出力'
+Write-Host " スタジアムビジョン得点板  HDMI出力（画面の大きさ：$Screen）"
 Write-Host '======================================================'
 
 # --------------------------------------------------------------------------
@@ -83,9 +89,9 @@ if ($others.Count -eq 0) {
 
 Write-Host ('表示する画面：{0}' -f (Format-Screen $target))
 $ratio = $target.Bounds.Width / $target.Bounds.Height
-if ([math]::Abs($ratio - 16 / 9) -gt 0.02) {
-    Write-Host '  ※この画面は16:9ではありません。得点板の上下または左右に黒い余白が付きます。' -ForegroundColor Yellow
-    Write-Host '    スイッチャーへ出すときは、Windowsの表示設定でこの画面を 1920×1080 にしてください。' -ForegroundColor Yellow
+if ([math]::Abs($ratio - $wantW / $wantH) -gt 0.02) {
+    Write-Host ("  ※この画面は {0}×{1} の形ではありません。得点板の上下または左右に黒い余白が付きます。" -f $wantW, $wantH) -ForegroundColor Yellow
+    Write-Host ("    スイッチャーやビジョンへ出すときは、Windowsの表示設定でこの画面を {0}×{1} にしてください。" -f $wantW, $wantH) -ForegroundColor Yellow
 }
 
 # --------------------------------------------------------------------------
@@ -109,6 +115,8 @@ $edgeArgs = @(
     '--no-default-browser-check',
     # 演出動画に音が入っている場合も、操作なしで音付きのまま自動再生できるようにする
     '--autoplay-policy=no-user-gesture-required',
+    # ライブのカメラ（外付けカメラ・キャプチャーボード）の使用を、毎回の許可の確認なしで許可する（全画面で確認の窓を押せないため）
+    '--use-fake-ui-for-media-stream',
     # 他のウィンドウに隠れたと判定されても、動画の再生や画面の更新を止めない
     '--disable-background-media-suspend',
     '--disable-backgrounding-occluded-windows',
@@ -136,5 +144,6 @@ Start-Process -FilePath $edge -ArgumentList $edgeArgs
 Write-Host ''
 Write-Host '得点板を全画面で表示しました。' -ForegroundColor Green
 Write-Host '  ・表示を終わるとき：その画面をクリックして Alt + F4'
-Write-Host '  ・もう一度出すとき：デスクトップの「得点板 HDMI出力」をダブルクリック'
+$iconName = if ($Screen -eq '1920x1080') { '得点板 HDMI出力' } else { '得点板 HDMI出力（横長）' }
+Write-Host "  ・もう一度出すとき：デスクトップの「$iconName」をダブルクリック"
 Start-Sleep -Seconds 4
